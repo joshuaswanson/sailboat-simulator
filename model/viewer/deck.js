@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { beneath, lookBeneath } from './beneath.js'
 import { createField, updateField } from './field.js'
 import { ACROSS, DROP, DeckFlow, HullWash, SPREAD, SeaAlongside } from './flow.js'
 import { SKY_GLSL, UPRIGHT, flash, lace, squall, weather, washed } from './sea.js'
@@ -140,19 +141,6 @@ class Layer {
   }
 }
 
-export const beneath = { uBeneath: { value: null } }, frame = new THREE.Vector2()
-
-export function lookBeneath(renderer) {
-  renderer.getDrawingBufferSize(frame)
-  const seen = beneath.uBeneath.value
-  if (seen?.image.width !== frame.x || seen.image.height !== frame.y) {
-    seen?.dispose()
-    beneath.uBeneath.value = new THREE.FramebufferTexture(frame.x, frame.y)
-    beneath.uBeneath.value.minFilter = beneath.uBeneath.value.magFilter = THREE.LinearFilter
-  }
-  renderer.copyFramebufferToTexture(beneath.uBeneath.value)
-}
-
 function waterMaterial(layer, light, time) {
   const { start, cell, columns, rows, inside } = layer.flow, aboard = floats(columns, rows)
   inside.forEach((held, g) => { aboard.values[g * 4] = held })
@@ -251,6 +239,7 @@ function waterMaterial(layer, light, time) {
         float white = clamp(s.b * 0.75 + falling * mix(0.12, 0.46, torn) + 0.12 * smoothstep(0.8, 1.8, pace), 0.0, 1.0);
         float rim = (1.0 - smoothstep(0.003, 0.03, depth)) * white;
         float foam = smoothstep(0.86 - 0.55 * white, 1.12 - 0.55 * white, froth + 0.15 * rim) * smoothstep(0.02, 0.25, white);
+        foam = max(foam, smoothstep(0.12, 0.55, depth) * min(uGale * 0.5, 1.0) * (0.12 + 0.55 * smoothstep(0.36, 0.66, web(first * 0.45) * 0.5 + web(second * 0.3 + 0.2) * 0.5)));
         float level = dimples(vBoat.xz);
         vec2 dimple = (vec2(dimples(vBoat.xz + vec2(0.02, 0.0)), dimples(vBoat.xz + vec2(0.0, 0.02))) - level) / 0.02 * 0.07 * smoothstep(0.0, 0.08, depth);
         vec3 still = normalize(mat3(modelMatrix) * vec3(-grade.x + dimple.x + chop.x * 0.6, 1.0, -grade.y + dimple.y + chop.y * 0.6));
@@ -274,7 +263,7 @@ function waterMaterial(layer, light, time) {
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - clear) + under * clear;
-        gl_FragColor.a = smoothstep(0.0008, 0.007, depth) * (1.0 - smoothstep(0.5, 0.95, drowned));
+        gl_FragColor.a = smoothstep(0.42, 0.62, uUp.y) * smoothstep(0.0008, 0.007, depth) * (1.0 - smoothstep(0.5, 0.95, drowned));
       }`,
   })
 }
@@ -329,13 +318,15 @@ function createFalls(flow, light, time) {
       ${SKY_GLSL}
       uniform sampler2D uLace;
       uniform float uTime;
+      uniform vec3 uUp;
       varying vec4 vFall;
       varying vec3 vWorld;
       void main() {
         float thick = vFall.z;
         if (thick < 0.0002) discard;
         float age = vFall.y - uTime;
-        float strands = texture2D(uLace, vec2(vFall.x * 1.9, age * 0.55)).r * 0.55 + texture2D(uLace, vec2(vFall.x * 4.7 + 0.4, age * 0.9)).r * 0.45;
+        float sway = vFall.x + 0.22 * (vnoise(vec2(vFall.x * 1.7, age * 2.1)) - 0.5) + 0.08 * (vnoise(vec2(vFall.x * 6.0, age * 5.0)) - 0.5);
+        float strands = texture2D(uLace, vec2(sway * 1.3, age * 0.95)).r * 0.55 + texture2D(uLace, vec2(sway * 2.9 + 0.4, age * 2.0)).r * 0.45, scattered = smoothstep(0.08, 0.42, vFall.y);
         float body = smoothstep(0.0, 0.022, thick), torn = smoothstep(0.0, 0.45, vFall.y);
         float solid = smoothstep(0.62 - 0.62 * body, 0.80 - 0.45 * body, strands + 0.35 * (1.0 - torn));
         vec3 eye = normalize(cameraPosition - vWorld), n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
@@ -347,7 +338,8 @@ function createFalls(flow, light, time) {
         float foam = smoothstep(0.42, 0.85, strands + 0.30 * torn);
         vec3 c = mix(vec3(0.11, 0.165, 0.165), skyBase(normalize(r)), fresnel);
         c = mix(c, vec3(0.56, 0.60, 0.615), foam * 0.85);
-        gl_FragColor = vec4(c, solid * mix(0.30 + 0.35 * body, 0.88, foam) * smoothstep(0.0002, 0.0016, thick));
+        float gathered = mix(1.0, smoothstep(0.38, 0.68, vnoise(vec2(vFall.x * 1.6, age * 0.9)) * 0.7 + vnoise(vec2(vFall.x * 4.3, age * 2.2)) * 0.3), smoothstep(0.02, 0.22, vFall.y));
+        gl_FragColor = vec4(c, gathered * smoothstep(0.55, 0.8, uUp.y) * (1.0 - 0.9 * scattered) * smoothstep(0.75 * scattered - 0.1, 0.75 * scattered + 0.2, strands) * solid * mix(0.30 + 0.35 * body, 0.88, foam) * smoothstep(0.0002, 0.0016, thick));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

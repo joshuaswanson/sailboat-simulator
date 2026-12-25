@@ -269,7 +269,7 @@ export class DeckFlow {
   refill(sea) {
     this.speed.fill(0)
     for (let i = 0; i < this.count; i++) if (!this.open[i]) {
-      this.depth[i] = i < this.n || this.bed[i] < 0.98 ? clamp(sea.at(this.x[i], this.z[i]) - this.bed[i], 0, 1.5) : 0
+      this.depth[i] = i < this.n || this.bed[i] < 0.98 ? clamp(sea.at(this.x[i], this.z[i]) - this.bed[i], 0, CLINGING) : 0
       this.froth[i] = 0.8
     }
     for (const i of this.well) this.depth[i] = Math.max(this.depth[i], RIM - this.bed[i])

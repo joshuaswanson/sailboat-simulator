@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { Beads } from './beads.js'
-import { beneath, lookBeneath } from './deck.js'
+import { beneath, lookBeneath } from './beneath.js'
 
 const CAPACITY = 2200
 const LEFT_BY_THE_SEA = 420

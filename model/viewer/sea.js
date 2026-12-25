@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { BENEATH_GLSL, beneath, immersed, lookBeneath } from './beneath.js'
 import { createField } from './field.js'
 import { BREAKER_GLSL, breaker, breakerAt } from './breaker.js'
 
@@ -233,7 +234,7 @@ export function createSea(hull, deck, light) {
   const half = createField(Float32Array.from(hull.half), hull.columns, hull.rows, THREE.RedFormat)
   const sheer = createField(Float32Array.from(hull.sheer), hull.columns, 1, THREE.RedFormat)
   const uniforms = {
-    ...washed, uSolid: { value: decks(deck) }, uSolidSpan: { value: new THREE.Vector4(deck.start - deck.cell / 2, -deck.cell * deck.rows / 2, 1 / (deck.cell * deck.columns), 1 / (deck.cell * deck.rows)) },
+    ...washed, ...beneath, uImmersed: immersed, uSolid: { value: decks(deck) }, uSolidSpan: { value: new THREE.Vector4(deck.start - deck.cell / 2, -deck.cell * deck.rows / 2, 1 / (deck.cell * deck.columns), 1 / (deck.cell * deck.rows)) },
     uFlash: flash, uPour: squall, uTime: { value: 0 }, uGale: { value: 1 }, uFair: { value: 0 }, uSteepness: { value: 0.82 }, uHurricane: weather.uniforms.uHurricane, uLight: { value: light }, uRipples: { value: rippleSlopes() }, uLace: lace, uHalf: { value: half },
     uHull: { value: new THREE.Vector3(hull.length, hull.bottom, hull.top) }, uToBoat: { value: new THREE.Matrix4() }, uSlam: { value: 0 },
     uWave: { value: WAVES.map(w => new THREE.Vector4(w.x, w.z, w.k, w.amplitude)) },
@@ -242,7 +243,7 @@ export function createSea(hull, deck, light) {
     uWakeBounds: { value: new THREE.Vector4() }, uTrail: { value: Array.from({ length: TRAIL }, () => new THREE.Vector4()) },
   }
   const material = new THREE.ShaderMaterial({
-    uniforms, side: THREE.DoubleSide,
+    uniforms, side: THREE.DoubleSide, transparent: true,
     vertexShader: /* glsl */`
       #define N ${WAVES.length}
       uniform vec4 uWave[N];
@@ -297,6 +298,9 @@ export function createSea(hull, deck, light) {
       }`,
     fragmentShader: /* glsl */`
       ${SKY_GLSL}
+      uniform mat4 projectionMatrix;
+      ${BENEATH_GLSL}
+      uniform bool uImmersed;
       uniform float uHurricane;
       ${MURK_GLSL}
       uniform sampler2D uRipples, uLace, uHalf;
@@ -325,12 +329,13 @@ export function createSea(hull, deck, light) {
         bool upright = uToBoat[1].y > ${UPRIGHT};
         float over = b.y - rail(b.x), hb = halfBreadth(upright && over > 0.0 ? vec3(b.x, rail(b.x), b.z) : b), gap = abs(b.z) - hb;
         vec2 deckAt = (b.xz - uSolidSpan.xy) * uSolidSpan.zw;
-        float onDeck = 0.0, solid = uToBoat[1].y > 0.8 ? texture2D(uSolid, deckAt).r : texture2D(uSolid, deckAt).g, clear = 1.0 - smoothstep(-0.08, 0.14, over);
+        float held = 1.0, solid = uToBoat[1].y > 0.8 ? texture2D(uSolid, deckAt).r : texture2D(uSolid, deckAt).g, clear = 1.0 - smoothstep(-0.08, 0.14, over);
         if (!upright) clear = 1.0;
         if (hb > 0.02 && gap < -0.02) {
-          if (over < 0.0 || b.y < solid - 0.02) discard;
-          if (upright && texture2D(uDrowned, deckAt).a < 0.5) discard;
-          onDeck = upright ? 0.0 : 1.0;
+          float drowned = upright ? texture2D(uDrowned, deckAt).a : 1.0;
+          if (b.y < solid - 0.02 || over < 0.0 && drowned < 0.5) discard;
+          held = smoothstep(0.2, 0.7, drowned);
+          if (held < 0.01) discard;
         }
 
         vec2 world = vRest + uDrift, wind = vec2(${WIND.x.toFixed(4)}, ${WIND.y.toFixed(4)});
@@ -344,7 +349,8 @@ export function createSea(hull, deck, light) {
         float gust = vnoise(world * 0.045 - wind * uTime * 0.5);
         ripple *= mix(0.55, 1.25, gust) * mix(0.42, 1.0, min(uGale, 1.0));
         vec3 n = normalize(vec3(vSlope.x + ripple.x, 1.0 - vSlope.y * 0.6, vSlope.z + ripple.y));
-        if (!gl_FrontFacing) {
+        if (!gl_FrontFacing && !uImmersed) n = -n;
+        if (!gl_FrontFacing && uImmersed) {
           float rise = max(dot(-toEye, n), 0.0), escape = 1.0 - 1.777 * (1.0 - rise * rise);
           vec3 leaving = -toEye * 1.333 + n * (sqrt(max(escape, 0.0)) - 1.333 * rise);
           vec3 above = skyBase(normalize(vec3(leaving.x, abs(leaving.y) + 0.05, leaving.z))) * vec3(0.62, 0.92, 0.88);
@@ -357,6 +363,8 @@ export function createSea(hull, deck, light) {
           #include <colorspace_fragment>
           return;
         }
+        vec2 screen = gl_FragCoord.xy / vec2(textureSize(uBeneath, 0));
+        float ahead = 1.0 / gl_FragCoord.w, slant = far / ahead, path = max(soundingAt(screen) - ahead, 0.0) * slant, lap = exp(-path * 7.0);
         if (dot(n, toEye) < 0.04) n = normalize(n + toEye * (0.04 - dot(n, toEye)));
 
         float facing = max(dot(n, toEye), 0.0);
@@ -390,11 +398,9 @@ export function createSea(hull, deck, light) {
         foam = max(foam, spent * smoothstep(0.34, 0.66, lace) * 0.62);
         foam = max(foam, streak * smoothstep(0.7, 2.0, uGale) * 0.85 + veil * (1.0 - streak));
 
-        float shallow = 1.0 - smoothstep(0.0, 0.45, b.y - max(solid, rail(b.x)));
-        c = mix(c, vec3(0.10, 0.20, 0.20), onDeck * (0.35 + 0.35 * shallow));
-        foam = max(foam, onDeck * smoothstep(0.38, 0.80, lace + 0.18 * shallow) * 0.78);
         float side = abs(b.z);
-        if (onDeck < 0.5 && b.x > -0.5 && b.x < uHull.x + 1.5) {
+        bool aboard = hb > 0.02 && gap < -0.02;
+        if (!aboard && b.x > -0.5 && b.x < uHull.x + 1.5) {
           float reachOut = max(hb < 0.0 ? length(vec2((b.x - clamp(b.x, 0.0, uHull.x)) * 2.6, side)) : gap, 0.0);
           float bow = smoothstep(3.0, 12.0, b.x);
           float width = mix(0.30, 0.55, bow) + uSlam * bow * (0.5 + 1.1 * vnoise(vec2(b.x * 2.3 + b.z, b.z * 2.3 + uTime * 2.0))) + 0.45 * vnoise(vec2(b.x * 1.6 + uTime * 5.0, uTime * 1.7));
@@ -403,7 +409,7 @@ export function createSea(hull, deck, light) {
           foam = max(foam, collar * smoothstep(0.22, 0.62, lace * 1.1 + collar * 0.26) * 0.9);
           c *= mix(1.0, mix(0.55, 1.0, smoothstep(0.0, 1.8, reachOut)), smoothstep(-0.5, 1.5, b.x) * clear);
         }
-        if (onDeck < 0.5 && all(greaterThan(vPos.xz, uWakeBounds.xy)) && all(lessThan(vPos.xz, uWakeBounds.zw))) {
+        if (!aboard && all(greaterThan(vPos.xz, uWakeBounds.xy)) && all(lessThan(vPos.xz, uWakeBounds.zw))) {
           float nearest = 1e3, aft = 0.0, power = 0.0;
           for (int i = 0; i < ${TRAIL - 1}; i++) {
             vec2 from = uTrail[i].xy, along = uTrail[i + 1].xy - from;
@@ -427,18 +433,31 @@ export function createSea(hull, deck, light) {
           }
           foam = max(foam, pits * 0.30 * uPour * (1.0 - smoothstep(6.0, 26.0, far)));
         }
+        foam = max(foam, lap * smoothstep(0.30, 0.62, lace * 0.75 + 0.32 * lap) * min(uGale, 1.0) * 0.85);
         vec3 white = vec3(0.60, 0.64, 0.655) * (0.72 + 0.28 * n.y) + vec3(0.12, 0.11, 0.09) * max(dot(n, uLight), 0.0);
         c = mix(c, white * (0.82 + 0.25 * lace), clamp(foam, 0.0, 0.95));
 
         float haze = 1.0 - exp(-pow(far / (mix(560.0 - 130.0 * uGale, 1500.0, uFair) * (1.0 - 0.74 * uPour)), 1.35));
         c = mix(c, skyBase(vec3(-toEye.x, 0.0, -toEye.z)), haze);
-        gl_FragColor = vec4(c, 1.0);
+        gl_FragColor = vec4(c, held);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        if (path < 4.0) {
+          vec3 still = texture2D(uBeneath, screen).rgb;
+          vec4 landed = projectionMatrix * viewMatrix * vec4(vPos + refract(-toEye, n, 0.75) * min(path, 0.8), 1.0);
+          vec2 bent = clamp(landed.xy / landed.w * 0.5 + 0.5, 0.002, 0.998);
+          float beyond = (soundingAt(bent) - ahead) * slant;
+          vec3 seen = beyond > 0.0 ? texture2D(uBeneath, bent).rgb : still;
+          float run = beyond > 0.0 ? mix(path, min(beyond, 4.0), smoothstep(0.0, 0.3, path)) : path;
+          vec3 through = seenThrough(run, min(uGale * 0.5, 1.0)) * (1.0 - fresnel) * (1.0 - clamp(foam, 0.0, 0.95));
+          gl_FragColor.rgb = mix(still, mix(gl_FragColor.rgb, seen, through), smoothstep(0.0, 0.03, path));
+        }
       }`,
   })
   const mesh = new THREE.Mesh(ringGrid(330, 420, 2600), material)
   mesh.frustumCulled = false
+  mesh.renderOrder = -1
+  mesh.onBeforeRender = lookBeneath
   return {
     mesh,
     update(t, boat, slam, trail) {

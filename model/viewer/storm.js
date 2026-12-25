@@ -7,6 +7,7 @@ import { createSpray, createSpindrift, createRain, rainfall } from './weather.js
 import { createLightning } from './lightning.js'
 import { createHelmView } from './helm.js'
 import { createDeckWater } from './deck.js'
+import { createSounder, immersed } from './beneath.js'
 import { createPad } from './pad.js'
 import { createLens } from './lens.js'
 import { soak } from './wetness.js'
@@ -328,6 +329,7 @@ let swamped = false
 function dive(aboardWater) {
   const depth = seenHeight(camera.position.x, camera.position.z) - camera.position.y
   murk.update(depth)
+  immersed.value = depth > 0
   under.style.opacity = clamp(depth * 3, 0, 0.5)
   spray.points.visible = rain.lines.visible = depth < 0
   for (const mesh of aboardWater.meshes) mesh.material.visible = depth < 0
@@ -359,6 +361,7 @@ async function start() {
   })
   model.position.x = -MIDSHIPS
   boat.add(model)
+  const sounder = createSounder(renderer, boat, model)
   const aboardWater = createDeckWater(deck, hull, LIGHT, MIDSHIPS)
   model.add(...aboardWater.meshes)
   const sea = createSea(hull, deck, LIGHT)
@@ -412,17 +415,20 @@ async function start() {
     if (!paused) sound.update(t, { ship, slam, pool: aboardWater.flow, camera: listener, aboard, depth })
     if (aboard) {
       murk.update(-1)
+      immersed.value = depth > 0
       for (const mesh of aboardWater.meshes) mesh.material.visible = true
       spray.points.visible = rain.lines.visible = true
       under.style.opacity = clamp(depth * 5 + 0.3, 0, 0.96)
       lens.update(paused ? 0 : dt, depth, helm.camera, rain)
       spray.resize(renderer.domElement.height, helm.camera.fov)
+      sounder(helm.camera)
       return renderer.render(scene, helm.camera)
     }
     spray.resize(renderer.domElement.height, camera.fov)
     const restore = ride()
     sunk = dive(aboardWater)
     lens.update(paused ? 0 : dt, sunk, camera)
+    sounder(camera)
     renderer.render(scene, camera)
     restore()
   })
