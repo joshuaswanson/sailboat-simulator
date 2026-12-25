@@ -8,11 +8,15 @@ const LADEN = 0.09
 const STERN_TRIM = 0.03
 const STATIONS = [-5.2, -3.4, -1.7, 0, 1.7, 3.4, 5.2], SIDES = [-1.4, 0, 1.4]
 const VANISHING_STABILITY = 2.15
-const BREAKING_BLOW = 16
+const BREAKING_BLOW = 3
 const CREST_BLOW = 5.2
 const BROACH = 0.35
 const SLEW = 17
 const ROUND_UP = 1.1
+const KNOCKDOWN = 1.15
+const SURF = 7
+const SHOVE = 5
+const SLAPS_PER_SECOND = 0.55
 const FOAM_LASTS = 14
 const SECONDS_INVERTED = 7
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
@@ -64,6 +68,12 @@ export class Ship {
     this.struck = 0
     this.beamOn = 0
     this.gust = 0
+    this.blast = 0
+    this.wild = 0
+    this.incline = 0
+    this.tilt = 0
+    this.slide = 0
+    this.slap = 0
     this.wrench = 0
     this.grip = 1
     this.velocity = new THREE.Vector2(3, 0)
@@ -88,15 +98,18 @@ export class Ship {
     this.rudder = damp(this.rudder, helm, 4, dt)
     const drive = upright * this.power * hullSpeed(angle) * smoothstep(weather.force, 0, 5.2) * (1 - 0.35 * clamp(this.buried, 0, 1))
     this.speed = damp(this.speed, drive, drive > this.speed ? 0.35 : 0.22, dt)
-    const wild = smoothstep(weather.force, 6, 12), roundUp = -Math.sin(this.heading - Math.atan2(WIND.y, -WIND.x)) * smoothstep(Math.abs(this.roll.value), 0.25, 0.75) * Math.max(0.4 + this.gust, 0) * this.power
+    const wild = this.wild = smoothstep(weather.force, 6, 12)
+    this.speed = clamp(this.speed - upright * wild * SURF * Math.sin(this.incline) * dt, 0.2, 9)
+    this.slide = damp(this.slide, -wild * SHOVE * this.tilt, 1.8, dt)
+    const roundUp = -Math.sin(this.heading - Math.atan2(WIND.y, -WIND.x)) * smoothstep(Math.abs(this.roll.value), 0.25, 0.75) * Math.max(0.4 + this.gust + this.blast, 0) * this.power
     this.turning += upright * wild * (SLEW * this.wrench + ROUND_UP * roundUp) * dt
     this.turning = damp(this.turning, upright * this.rudder * lerp(1, this.grip, wild) * 0.36 * clamp(this.speed / 3, 0.4, 1.1), 2.2, dt)
     this.heading += this.turning * dt
     this.ease = damp(this.ease, smoothstep(angle, 55, 170), 1.5, dt)
     const luffing = Math.max(1 - smoothstep(angle, 24, 40), 1 - smoothstep(this.power, 0.05, 0.55), 1 - Math.abs(this.side))
     this.flog = damp(this.flog, luffing, 3, dt)
-    this.lean = HEEL * clamp((weather.force / 7) ** 1.35, 0, 1.4) * Math.sin(angle * Math.PI / 180) ** 0.7 * this.side * (1 - 0.85 * this.flog)
-    const leeway = 0.22 * Math.abs(windward) * this.side
+    this.lean = HEEL * clamp((weather.force / 7) ** 1.35, 0, 1.4 + 0.45 * this.wild) * Math.sin(angle * Math.PI / 180) ** 0.7 * this.side * (1 - 0.85 * this.flog)
+    const leeway = (0.22 + 0.8 * this.wild * this.blast) * Math.abs(windward) * this.side + this.slide
     this.velocity.set(this.speed * c + leeway * s, -this.speed * s + leeway * c)
     advanceSea(this.velocity.x * dt, this.velocity.y * dt, dt)
     advanceBreaker(this.velocity.x * dt, this.velocity.y * dt, dt, weather.force, WIND, this.velocity, this.respite > 0 || this.inverted > 0)
@@ -114,13 +127,31 @@ export class Ship {
     }
     const gust = Math.sin(t * 0.43) * 0.5 + Math.sin(t * 0.91 + 1.3) * 0.3 + Math.sin(t * 0.17 + 0.4) * 0.6
     this.gust = gust
+    this.blast = Math.max(Math.sin(t * 0.67) + 0.7 * Math.sin(t * 1.43 + 2) + 0.5 * Math.sin(t * 0.29 + 1) - 0.55, 0) / 1.65
+    this.incline = Math.atan(along / xx)
+    this.tilt = across / zz
+    this.slap *= Math.exp(-3 * dt)
+    if (Math.random() < SLAPS_PER_SECOND * this.wild ** 2 * dt) this.takeSlap(0.4 + 0.6 * Math.random())
     this.wrench = clamp(twist / twisting, -0.12, 0.12)
     this.grip = 1 - 0.75 * smoothstep(-Math.atan(along / xx), 0.06, 0.3)
     const wet = clamp(this.buried, 0, 0.8)
     this.heave.step(sum / (STATIONS.length * SIDES.length) - wet * 0.25 - this.flood * 0.03, dt)
+    this.pitch.stiffness = lerp(4, 9, this.wild)
     this.pitch.step(STERN_TRIM + Math.atan(along / xx) * 0.95 - wet * 0.06 + this.flood * 0.012, dt)
-    this.rollOver(this.lean * (1 + gust * 0.22) - Math.atan(across / zz) * 0.55 - this.turning * 0.12, -Math.atan(across / zz) * this.tack, dt)
+    this.rollOver(this.lean * (1 + gust * 0.22 + this.wild * KNOCKDOWN * this.blast * (1 - 0.55 * this.ease)) - Math.atan(across / zz) * lerp(0.55, 0.8, this.wild) - this.turning * 0.12, -Math.atan(across / zz) * this.tack, dt)
     this.sway.step(Math.sin(t * 0.55) * 0.04 + across / zz * 0.08, dt)
+  }
+
+  takeSlap(force) {
+    const from = Math.random() < 0.7 ? this.tack : -this.tack, forward = Math.random() * 2 - 1
+    this.slap = force
+    this.slapSide = -from
+    this.roll.speed += from * force * 0.95
+    this.pitch.speed += forward * force * 0.45
+    this.turning += (Math.random() - 0.5) * force * 0.7
+    this.heave.speed += force * (Math.random() < 0.5 ? 1.6 : -1.6)
+    this.slide += from * force * 1.6
+    this.speed *= 1 - 0.45 * force * Math.max(forward, 0)
   }
 
   holdCourse(closeToWind = false) {
@@ -149,7 +180,7 @@ export class Ship {
       this.respite = 14
       this.holdCourse(true)
     }
-    roll.speed += (9 * righting(roll.value) + push - lerp(2.4, 6, smoothstep(angle, 1.3, 2.3)) * roll.speed) * dt
+    roll.speed += (9 * righting(roll.value) + push - lerp(lerp(2.4, 1.9, this.wild), 6, smoothstep(angle, 1.3, 2.3)) * roll.speed) * dt
     roll.value = wrap(roll.value + roll.speed * dt)
   }
 

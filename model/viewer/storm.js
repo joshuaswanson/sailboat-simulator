@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { breaker } from './breaker.js'
 import { createMurk, createSea, createSky, flash, seenHeight, squall, submerged, updateSquall, setForce, weather, waterHeight } from './sea.js'
 import { createSpray, createSpindrift, createRain, rainfall } from './weather.js'
 import { createLightning } from './lightning.js'
@@ -223,12 +222,11 @@ function atBowWaterline(back, side) {
   }
   return false
 }
-function crash(dt) {
-  const side = -Math.sign(ship.broadside)
-  for (let i = 0; i < ship.struck * 1400 * dt; i++) {
+function crash(weight, side, dt) {
+  for (let i = 0; i < weight * 1400 * dt; i++) {
     boat.localToWorld(point.set(-5 + 10 * Math.random(), 0.9 + 0.5 * Math.random(), side * 1.75))
-    const power = Math.min(ship.struck / 4, 1.4) * (0.4 + 0.8 * Math.random())
-    velocity.set(breaker.dx * 5 * power, 7 * power, breaker.dz * 5 * power)
+    const power = Math.min(weight / 4, 1.4) * (0.4 + 0.8 * Math.random())
+    velocity.set(0, 7 * power, -side * 5 * power).applyAxisAngle(UP, ship.heading)
     spray.emit(point, velocity, 2.4, pick(0.3, 0.12))
   }
 }
@@ -238,8 +236,9 @@ function throwSpray(dt) {
   const depth = waterHeight(point.x, point.z) - point.y, rate = (depth - lastDepth) / Math.max(dt, 1e-3)
   lastDepth = depth
   const hit = depth > -0.25 && depth < 1.6 ? clamp((rate - 0.5) / 2.2, 0, 1) * Math.min(1, 0.15 + bold) : 0
-  slam = Math.max(slam * Math.exp(-dt * 1.6), hit, clamp(ship.struck / 3.5, 0, 1))
-  if (ship.struck > 0.5) crash(dt)
+  slam = Math.max(slam * Math.exp(-dt * 1.6), hit, clamp(ship.struck / 3.5, 0, 1), 0.8 * ship.slap)
+  if (ship.struck > 0.5) crash(ship.struck, -Math.sign(ship.broadside), dt)
+  if (ship.slap > 0.25) crash(3 * ship.slap, ship.slapSide, dt)
   const amount = (slam ** 1.4 * 9000 + (depth > -0.3 ? 140 * bold : 0)) * dt
   for (let i = 0; i < amount; i++) {
     const side = Math.random() < 0.5 ? -1 : 1, back = Math.random() ** 1.5 * 3.6
@@ -385,7 +384,7 @@ async function start() {
     if (paused) controls.autoRotate = false
     controls.update()
     controls.autoRotate = turning
-    const listener = aboard ? helm.camera : camera, depth = aboard ? Math.max(helm.update(dt), aboardWater.depthOver(helm.camera.position, model)) : sunk
+    const listener = aboard ? helm.camera : camera, depth = aboard ? Math.max(helm.update(dt, !paused), aboardWater.depthOver(helm.camera.position, model)) : sunk
     if (!paused) sound.update(t, { ship, slam, pool: aboardWater.flow, camera: listener, aboard, depth })
     if (aboard) {
       murk.update(-1)
