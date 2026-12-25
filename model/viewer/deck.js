@@ -2,11 +2,12 @@ import * as THREE from 'three'
 import { beneath, lookBeneath } from './beneath.js'
 import { createField, updateField } from './field.js'
 import { ACROSS, DROP, DeckFlow, HullWash, SPREAD, SeaAlongside } from './flow.js'
-import { SKY_GLSL, UPRIGHT, flash, lace, squall, weather, washed } from './sea.js'
+import { SKY_GLSL, UPRIGHT, flash, lace, seenHeight, squall, weather, washed } from './sea.js'
 
 const { clamp } = THREE.MathUtils
 const FALL = 0.12
 const WET = 0.002
+const REACH = 0.12
 
 const floats = (columns, rows) => createField(new Float32Array(columns * rows * 4), columns, rows, THREE.RGBAFormat)
 
@@ -149,7 +150,7 @@ function waterMaterial(layer, light, time) {
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: {
       uFlash: flash, uPour: squall, uLight: { value: light }, uGale: weather.uniforms.uGale, uFair: weather.uniforms.uFair, uLace: lace,
-      uSurface: { value: layer.surface }, uMotion: { value: layer.motion }, uTime: time, uUp: onDeck.uUp, uBeneath: beneath.uBeneath, uAboard: { value: aboard },
+      uSurface: { value: layer.surface }, uMotion: { value: layer.motion }, uTime: time, uUp: onDeck.uUp, uEyeDepth: onDeck.uEyeDepth, uBeneath: beneath.uBeneath, uAboard: { value: aboard },
       uGrid: { value: new THREE.Vector4(start, -cell * (rows - 1) / 2, 1 / cell, cell) }, uSize: { value: new THREE.Vector2(columns, rows) },
     },
     vertexShader: /* glsl */`
@@ -159,8 +160,15 @@ function waterMaterial(layer, light, time) {
       uniform sampler2D uSurface, uMotion;
       uniform vec4 uGrid;
       uniform vec2 uSize;
+      uniform vec3 uUp;
       varying float vStray;
-      vec4 cellAt(float g) { return texelFetch(uSurface, ivec2(mod(g, uSize.x), floor(g / uSize.x)), 0); }
+      float tilt(vec2 at) { return dot(at, uUp.xz) / uUp.y; }
+      vec4 levelledCell(float g) {
+        vec2 cell = vec2(mod(g, uSize.x), floor(g / uSize.x));
+        vec4 s = texelFetch(uSurface, ivec2(cell), 0);
+        s.r += tilt(uGrid.xy + cell * uGrid.w);
+        return s;
+      }
       varying vec2 vCell;
       varying vec3 vBoat, vWorld;
       void main() {
@@ -170,15 +178,15 @@ function waterMaterial(layer, light, time) {
         vPool = vec2(0.0);
         vStray = corners.x < 0.0 ? texelFetch(uMotion, ivec2(vCell + 0.5), 0).b : 0.0;
         if (corners.x >= 0.0) {
-          vec4 low = cellAt(corners.x);
+          vec4 low = levelledCell(corners.x);
           float high = low.r;
           for (int i = 1; i < 4; i++) {
-            vec4 other = cellAt(corners[i]);
+            vec4 other = levelledCell(corners[i]);
             high = max(high, other.r);
             if (other.r < low.r) low = other;
           }
           if (high - low.r > ${DROP.toFixed(2)}) {
-            p = vec3(position.x, min(s.r, low.r + 0.06), position.z);
+            p = vec3(position.x, min(s.r, low.r - tilt(position.xz) + 0.06), position.z);
             vPool = vec2(1.0, low.g);
           }
         }
@@ -193,7 +201,7 @@ function waterMaterial(layer, light, time) {
       uniform mat4 modelMatrix, projectionMatrix;
       uniform vec4 uGrid;
       uniform vec2 uSize;
-      uniform float uTime;
+      uniform float uTime, uEyeDepth;
       varying vec2 vCell, vPool;
       varying float vStray;
       varying vec3 vBoat, vWorld;
@@ -263,12 +271,12 @@ function waterMaterial(layer, light, time) {
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - clear) + under * clear;
-        gl_FragColor.a = smoothstep(0.42, 0.62, uUp.y) * smoothstep(0.0008, 0.007, depth) * (1.0 - smoothstep(0.5, 0.95, drowned));
+        gl_FragColor.a = smoothstep(0.42, 0.62, uUp.y) * smoothstep(0.0008, 0.007, depth) * (1.0 - smoothstep(0.5, 0.95, drowned)) * (1.0 - smoothstep(0.03, 0.2, uEyeDepth));
       }`,
   })
 }
 
-export const onDeck = { uUp: { value: new THREE.Vector3(0, 1, 0) }, uDeck: { value: floats(1, 1) }, uDeckGrid: { value: new THREE.Vector4(0, 0, 1, 1) } }
+export const onDeck = { uEyeDepth: { value: -1 }, uUp: { value: new THREE.Vector3(0, 1, 0) }, uDeck: { value: floats(1, 1) }, uDeckGrid: { value: new THREE.Vector4(0, 0, 1, 1) } }
 
 const SEGMENTS = 10
 
@@ -385,7 +393,7 @@ export function createDeckWater(deck, hull, light, midships) {
 
   const falls = createFalls(flow, light, time)
   meshes.push(falls.mesh)
-  const up = onDeck.uUp.value, turn = new THREE.Quaternion(), local = new THREE.Vector3(), stream = [0, 0]
+  const up = onDeck.uUp.value, turn = new THREE.Quaternion(), local = new THREE.Vector3(), waterPlane = new THREE.Vector4(), aboardPlane = new THREE.Vector4(), stream = [0, 0]
   return {
     flow, meshes,
     update(t, dt, ship, model) {
@@ -403,10 +411,22 @@ export function createDeckWater(deck, hull, light, midships) {
       updateField(swell, wash.height)
       washed.uSwellAt.value.set(wash.corner.x - SPREAD / 2, wash.corner.y - SPREAD / 2, 1 / (ACROSS * SPREAD), SPREAD)
     },
-    depthOver(eye, model) {
-      if (up.y < UPRIGHT) return -1
+    planeAt(eye, model, plane) {
+      const { x, z } = eye, seaAt = (x, z) => seenHeight(x, z) + wash.heightAt(x, z), sea = seaAt(x, z)
+      plane.set((seaAt(x + REACH, z) - sea) / REACH, -1, (seaAt(x, z + REACH) - sea) / REACH, sea - eye.y)
+      if (up.y < UPRIGHT) return plane
       model.worldToLocal(local.copy(eye))
-      return clamp((flow.levelAt(local.x, local.z) - local.y) * up.y, -1, 9)
+      const i = (local.x - deck.start) / deck.cell, j = (local.z + half) / deck.cell, column = Math.floor(i), row = Math.floor(j), a = i - column, b = j - row
+      const at = (field, c, r) => field.values[((row + r) * deck.columns + column + c) * 4 + (field === upper.motion ? 3 : 0)]
+      const nearer = a + b < 1, share = nearer ? 1 - a - b : a + b - 1, right = nearer ? a : 1 - b, below = nearer ? b : 1 - a, own = nearer ? 0 : 1
+      const blend = field => share * at(field, own, own) + right * at(field, 1, 0) + below * at(field, 0, 1)
+      const corner = at(upper.surface, own, own), alongX = nearer ? at(upper.surface, 1, 0) - corner : corner - at(upper.surface, 0, 1), alongZ = nearer ? at(upper.surface, 0, 1) - corner : corner - at(upper.surface, 1, 0)
+      const height = (blend(upper.surface) - local.y) * up.y
+      local.set(alongX / deck.cell, -1, alongZ / deck.cell).multiplyScalar(up.y).applyQuaternion(turn.setFromRotationMatrix(model.matrixWorld))
+      return plane.lerp(aboardPlane.set(local.x, local.y, local.z, height), 1 - THREE.MathUtils.smoothstep(blend(upper.motion), 0.2, 0.5))
+    },
+    depthOver(eye, model) {
+      return clamp(this.planeAt(eye, model, waterPlane).w, -1, 9)
     },
     lively(tries, tell) {
       for (let k = 0; k < tries; k++) {

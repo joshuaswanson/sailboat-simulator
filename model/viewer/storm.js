@@ -11,6 +11,7 @@ import { createMainsail } from './mainsail.js'
 import { createSounder, immersed } from './beneath.js'
 import { createShark } from './shark.js'
 import { createPad } from './pad.js'
+import { createWaterline } from './waterline.js'
 import { createLens } from './lens.js'
 import { soak } from './wetness.js'
 import { createSound } from './sound.js'
@@ -169,7 +170,8 @@ addEventListener('keydown', e => {
 })
 const lightning = createLightning(sound.thunder)
 const lens = createLens()
-scene.add(spray.points, rain.lines, ...lens.meshes, ...lightning.objects)
+const waterline = createWaterline()
+scene.add(spray.points, rain.lines, ...lens.meshes, waterline.mesh, ...lightning.objects)
 
 const touchFirst = matchMedia('(pointer: coarse)').matches
 document.body.classList.toggle('touch', touchFirst)
@@ -333,6 +335,7 @@ function dive(aboardWater) {
   const depth = seenHeight(camera.position.x, camera.position.z) - camera.position.y
   murk.update(depth)
   immersed.value = depth > 0
+  waterline.hide()
   under.style.opacity = clamp(depth * 3, 0, 0.5)
   spray.points.visible = rain.lines.visible = depth < 0
   for (const mesh of aboardWater.meshes) mesh.material.visible = depth < 0
@@ -409,6 +412,17 @@ async function start() {
     sea.update(t, model, slam, ship.trail)
     turnWithBoat(dt)
   }
+  if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.storm = {
+    ship, weather, helm, camera, aboardWater, waterline, lens, setPaused, setAboard,
+    get now() {
+      const eye = aboard ? helm.camera : camera, degrees = THREE.MathUtils.radToDeg
+      return {
+        time: t, paused, aboard, auto, force: weather.force, heel: degrees(ship.roll.value), heading: degrees(ship.heading), speed: ship.speed, buried: ship.buried, flood: ship.flood, slam,
+        eye: eye.position.toArray(), looking: eye.getWorldDirection(new THREE.Vector3()).toArray(),
+        depth: aboardWater.depthOver(eye.position, model),
+      }
+    },
+  }
   renderer.setAnimationLoop(now => {
     const dt = Math.min((now - last) / 1000, 0.05)
     keepUp((now - last) / 1000)
@@ -418,7 +432,8 @@ async function start() {
     if (paused) controls.autoRotate = false
     controls.update()
     controls.autoRotate = turning
-    const listener = aboard ? helm.camera : camera, depth = aboard ? Math.max(helm.update(dt, !paused), aboardWater.depthOver(helm.camera.position, model)) : sunk
+    if (aboard) helm.update(dt, !paused)
+    const listener = aboard ? helm.camera : camera, depth = aboard ? aboardWater.depthOver(helm.camera.position, model) : sunk
     if (!paused) sound.update(t, { ship, slam, pool: aboardWater.flow, camera: listener, aboard, depth })
     if (aboard) {
       shark.hide()
@@ -426,7 +441,8 @@ async function start() {
       immersed.value = depth > 0
       for (const mesh of aboardWater.meshes) mesh.material.visible = true
       spray.points.visible = rain.lines.visible = true
-      under.style.opacity = clamp(depth * 5 + 0.3, 0, 0.96)
+      under.style.opacity = 0
+      waterline.update(t, depth, helm.camera, model, aboardWater)
       lens.update(paused ? 0 : dt, depth, helm.camera, rain)
       spray.resize(renderer.domElement.height, helm.camera.fov)
       sounder(helm.camera)

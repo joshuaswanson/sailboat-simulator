@@ -327,11 +327,6 @@ export class DeckFlow {
     })
     for (let g = 0; g < n; g++) if (!open[g]) head[g] = reach[g] - tilt[g]
   }
-
-  levelAt(x, z) {
-    const i = Math.round((x - this.start) / this.cell) + this.columns * Math.round(z / this.cell + (this.rows - 1) / 2)
-    return this.head[i] - this.bed[i] > 0.02 && !this.open[i] && !this.hooded[i] ? this.head[i] : -Infinity
-  }
 }
 
 export const SPREAD = 0.25

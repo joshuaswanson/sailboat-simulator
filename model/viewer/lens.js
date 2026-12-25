@@ -1,12 +1,15 @@
 import * as THREE from 'three'
 import { Beads } from './beads.js'
 import { beneath, lookBeneath } from './beneath.js'
+import { waterEdge } from './waterline.js'
 
 const CAPACITY = 2200
 const LEFT_BY_THE_SEA = 420
 const HITS_PER_SECOND = 900
 
 const NOISE = /* glsl */`
+  uniform vec3 uWaterEdge;
+  bool drowned(vec2 screen) { return dot(vec3(screen * 2.0 - 1.0, 1.0), uWaterEdge) > 0.0; }
   float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -24,7 +27,7 @@ function overlay(geometry, shader, order) {
 }
 
 export function createLens() {
-  const uniforms = { uBeneath: beneath.uBeneath, uFilm: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 } }
+  const uniforms = { uBeneath: beneath.uBeneath, uWaterEdge: waterEdge, uFilm: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 } }
 
   const film = overlay(new THREE.PlaneGeometry(2, 2), {
     uniforms,
@@ -39,6 +42,7 @@ export function createLens() {
         return noise(vec2(p.x * 7.0, p.y * 1.6 + uTime * 1.9)) * 0.7 + noise(vec2(p.x * 17.0, p.y * 3.0 + uTime * 2.7)) * 0.3;
       }
       void main() {
+        if (drowned(vUv)) discard;
         float here = sheet(vUv), e = 0.003;
         vec2 slope = vec2(sheet(vUv + vec2(e / uAspect, 0.0)) - here, sheet(vUv + vec2(0.0, e)) - here) / e;
         gl_FragColor = vec4(texture2D(uBeneath, clamp(vUv - slope * uFilm * 0.0038, 0.002, 0.998)).rgb, min(uFilm * 3.0, 1.0));
@@ -73,6 +77,7 @@ export function createLens() {
       varying vec3 vDrop;
       ${NOISE}
       void main() {
+        if (drowned(vScreen)) discard;
         float reach = vDrop.y, behind = clamp(-vAt.x / max(reach, 0.01), 0.0, 1.0), stretched = smoothstep(0.0, 1.5, reach);
         float width = mix(1.0, mix(1.0, 0.10, pow(behind, 0.3)), stretched) * mix(1.0, 0.7 + 0.5 * noise(vec2(vAt.x * 1.3 + vDrop.z, vDrop.z)), smoothstep(0.15, 0.4, behind) * stretched);
         vec2 p = vec2(vAt.x > 0.0 ? vAt.x : min(vAt.x + reach, 0.0), vAt.y / width);

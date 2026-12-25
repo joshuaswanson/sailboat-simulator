@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { waterHeight } from './sea.js'
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils
 const EYE = new THREE.Vector3(-4.02, 2.20, 0.30)
@@ -105,7 +104,6 @@ export function createHelmView(canvas, ship) {
       look.setFromEuler(angles.set(shownPitch + head.y * 0.25 + buffet * Math.sin(clock * 23), shownYaw - Math.PI / 2 + buffet * Math.sin(clock * 17 + 1), buffet * Math.sin(clock * 19 + 2)))
       camera.quaternion.setFromRotationMatrix(ship.group.matrixWorld).slerp(level, lerp(STEADYING, 0.1, ship.wild) * (1 - smoothstep(Math.abs(ship.roll.value), 0.7, 1.5))).multiply(look)
       camera.updateMatrixWorld()
-      return waterHeight(camera.position.x, camera.position.z, 1) - camera.position.y
     },
   }
 }
