@@ -93,8 +93,8 @@ export function createMurk() {
   return {
     fog,
     update(depth) {
-      submerged.value = THREE.MathUtils.smoothstep(depth, -0.08, 0.05)
-      fog.density = CLARITY * submerged.value
+      submerged.value = THREE.MathUtils.smoothstep(depth, -0.2, -0.05)
+      fog.density = CLARITY * THREE.MathUtils.smoothstep(depth, 0, 0.18)
       const [r, g, b] = murkiness(), least = Math.min(r, g, b), toe = least < 0.08 ? least - 6.25 * least * least : 0.04
       fog.color.setRGB(r - toe, g - toe, b - toe).convertLinearToSRGB()
     },
@@ -468,7 +468,7 @@ export function createSky(light) {
         vec3 stormy = c * shade, broken = mix(c, vec3(0.74, 0.77, 0.80) * mix(0.75, 1.12, lit), body * 0.9);
         c = mix(c, mix(stormy, broken, uFair), smoothstep(0.015, 0.2, h));
         c = mix(c, skyBase(d), uPour * 0.7);
-        c = mix(c, murk(d), uSubmerged);
+        c = mix(c, murk(d), uSubmerged * (1.0 - smoothstep(-0.02, 0.03, d.y)));
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
