@@ -13,7 +13,7 @@ const loweredFor = force => force < 3.5 ? 0 : force < 5.5 ? ONE_REEF : STOWED
 export function createMainsail(model) {
   const set = [], stowed = [], { uLowered, uCovered, uShaking } = mainsail
   model.traverse(o => {
-    if (o.name.startsWith('Main_set')) set.push(o)
+    if (o.name.startsWith('Main_')) set.push(o)
     if (o.name.startsWith('Booms_and_covers')) stowed.push(o)
   })
   uLowered.value = loweredFor(weather.force)

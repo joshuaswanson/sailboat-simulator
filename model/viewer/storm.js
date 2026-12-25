@@ -50,6 +50,7 @@ Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 14, bottom: -12, n
 sun.position.copy(LIGHT).multiplyScalar(32).add(new THREE.Vector3(0, 5, 0))
 sun.target.position.set(0, 5, 0)
 scene.add(sun, sun.target)
+rig.uSun.value.copy(LIGHT)
 
 let surroundings
 function light() {
@@ -342,7 +343,7 @@ function dive(aboardWater) {
   return depth
 }
 
-const UNZIPPED_MODEL_BYTES = 17e6
+const UNZIPPED_MODEL_BYTES = 19.8e6
 
 async function start() {
   const bar = document.getElementById('bar')

@@ -323,23 +323,29 @@ def cambered(name, luff, leech, camber, bow, side, n=44, m=30, battens=0, seams=
     tube(name + " leech", P[:, -1], 0.22, "sailcloth", 6)
     tube(name + " foot", P[0], 0.25, "sailcloth", 6)
 
+def triangle(side, tack, head, foot_len, angle, clew_rise, roach):
+    a = radians(angle)
+    clew = np.array(tack) + np.array([-np.cos(a) * foot_len, side * np.sin(a) * foot_len, clew_rise])
+    luff = lambda v: np.array(tack) + (np.array(head) - tack) * v
+
+    def leech(v):
+        twist = side * 14 * np.sin(pi * v * 0.8)
+        base = clew + (np.array(head) + [-5, 0, 0] - clew) * v
+        return base + [-roach * 4 * v * (1 - v) * (0.8 + 0.4 * v), twist, 0]
+    return luff, leech, clew
+
+def mainsail_edges(side):
+    return triangle(side, (main_x(100) - 6, 0, 99), (main_x(648) - 4.5, 0, 648), 196, SAIL_SHEET["main"], 3, 15)
+
+def mizzen_edges(side):
+    return triangle(side, (miz_x(107) - 4.6, 0, 106), (miz_x(388) - 3, 0, 388), 90, SAIL_SHEET["mizzen"], 2, 12)
+
 def sails(side=-1):
     """Port tack by default: booms and sails set to starboard."""
     out = np.array([0, 1.0, 0])
-
-    def triangle(tack, head, foot_len, angle, clew_rise, roach):
-        a = radians(angle)
-        clew = np.array(tack) + np.array([-np.cos(a) * foot_len, side * np.sin(a) * foot_len, clew_rise])
-        luff = lambda v: np.array(tack) + (np.array(head) - tack) * v
-
-        def leech(v):
-            twist = side * 14 * np.sin(pi * v * 0.8)
-            base = clew + (np.array(head) + [-5, 0, 0] - clew) * v
-            return base + [-roach * 4 * v * (1 - v) * (0.8 + 0.4 * v), twist, 0]
-        return luff, leech, clew
-    l, e, clew = triangle((main_x(100) - 6, 0, 99), (main_x(648) - 4.5, 0, 648), 196, SAIL_SHEET["main"], 3, 15)
+    l, e, clew = mainsail_edges(side)
     cambered("Mainsail", l, e, 0.085, out, side, battens=4, seams=14)
-    lm, em, _ = triangle((miz_x(107) - 4.6, 0, 106), (miz_x(388) - 3, 0, 388), 90, SAIL_SHEET["mizzen"], 2, 12)
+    lm, em, _ = mizzen_edges(side)
     cambered("Mizzen", lm, em, 0.075, out, side, battens=5, seams=9)
     foot, head = STEM_FITTING, np.array([main_x(CAP) + 2.6, 0, CAP + 1])
     d = head - foot

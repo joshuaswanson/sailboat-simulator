@@ -4,9 +4,25 @@ import { onDeck } from './deck.js'
 import { mainsail } from './mainsail.js'
 import { soaking, responseOf, WET_DECLARE, WET_COLOUR, WET_ROUGHNESS, WINDOW_DROPS } from './wetness.js'
 
-export const rig = { uSailTime: { value: 0 }, uSide: { value: 1 }, uEase: { value: 0 }, uFlog: { value: 0 }, uWheel: { value: 0 }, uFlow: { value: new THREE.Vector2() }, ...onDeck, ...soaking, ...mainsail, uLace: lace }
+export const rig = { uSailTime: { value: 0 }, uSide: { value: 1 }, uEase: { value: 0 }, uFlog: { value: 0 }, uWheel: { value: 0 }, uFlow: { value: new THREE.Vector2() }, uSun: { value: new THREE.Vector3() }, ...onDeck, ...soaking, ...mainsail, uLace: lace }
 
-const SAIL_UNIFORMS = 'uniform float uSailTime, uSide, uEase, uFlog, uLowered, uShaking, uCovered;'
+const SAIL_UNIFORMS = 'uniform vec3 uSun; uniform float uSailTime, uSide, uEase, uFlog, uLowered, uShaking, uCovered;'
+const MAIN_SHAPE = /* glsl */`
+  const float HOIST = 13.945;
+  float chordAt(float v) { return 4.851 * (1.0 - v) + 0.127 * v + 1.524 * v * (1.0 - v) * (0.8 + 0.4 * v); }
+  float leechOut(float v) { return 1.12 * (1.0 - v) + 0.3556 * sin(2.513 * v); }
+  float sailAcross(float v, float aft) {
+    float chord = chordAt(v), out_ = leechOut(v), u = clamp(aft / chord, 0.0001, 1.0);
+    return u * out_ + length(vec2(chord, out_)) * 0.085 * (0.75 + 0.5 * v) * 2.48 * pow(u, 0.75) * (1.0 - pow(u, 0.95));
+  }
+  float leechHeight(float aft) {
+    float low = 0.0, high = 1.0;
+    for (int i = 0; i < 12; i++) {
+      float middle = 0.5 * (low + high);
+      if (chordAt(middle) > aft) low = middle; else high = middle;
+    }
+    return low * HOIST;
+  }`
 const SAIL_MOTION = /* glsl */`
   #ifdef MAIN
     const bool jib = false;
@@ -20,21 +36,47 @@ const SAIL_MOTION = /* glsl */`
   #ifdef MAIN
     swing -= 0.2269 * uSide * smoothstep(9.0, 14.0, uLowered) * set;
   #endif
+  #if defined(MAIN) && !defined(CLOTH)
+    set = clamp((transformed.y - 1.5) / 0.62, 0.0, 1.0);
+  #endif
   float across = transformed.z * uSide;
-  #ifdef CLOTH
+  #if defined(CLOTH) || defined(LACED)
     float free = smoothstep(0.25, 2.6, aft);
+    #ifdef MAIN
+      free *= mix(1.0, smoothstep(0.1, 1.6, transformed.y - 2.5), smoothstep(2.4, 3.8, aft));
+    #endif
+  #endif
+  #ifdef LACED
+    float height = transformed.y - 2.5146;
+    if (aft < 0.4) {
+      free = 0.0;
+      transformed.y -= uLowered * step(transformed.y, 16.55);
+      luff = 7.56 - 0.0085 * (transformed.y - 2.4);
+    } else {
+      float leech = leechHeight(aft) - uLowered, above = clamp((height - leech) / 0.9, 0.0, 1.0);
+      float onSail = sailAcross(clamp((min(height, leech) + uLowered) / HOIST, 0.0, 1.0), aft);
+      float loose = leech < 0.0 ? 1.0 : max(above, 1.0 - smoothstep(0.0, 0.06, height));
+      across += mix(onSail, 0.2309 * aft, loose);
+      free *= 1.0 - loose;
+    }
+  #endif
+  #ifdef CLOTH
     #ifdef MAIN
       float height = transformed.y - 2.5, slack = min(height, uLowered), gathered = smoothstep(0.0, 0.6, slack) * (1.0 - smoothstep(0.0, 0.5, height - uLowered));
       across = mix(across, 0.2309 * aft + 0.07 * (1.0 - 0.6 * uCovered) * sin(height * 8.7 + transformed.x * 0.6), gathered);
-      transformed.y = 2.5 + max(height - uLowered, 0.0) + gathered * (1.0 - 0.7 * uCovered) * (0.05 + 0.09 * abs(sin(height * 5.3 + transformed.x * 0.9)));
+      transformed.y = 2.5 + min(height, 0.0) + max(height - uLowered, 0.0) + gathered * (0.014 * aft + (1.0 - 0.7 * uCovered) * (0.05 + 0.09 * abs(sin(height * 5.3 + transformed.x * 0.9))));
       luff = 7.56 - 0.0085 * (transformed.y - 2.4);
       free *= 1.0 - gathered;
     #endif
+  #endif
+  #if defined(CLOTH) || defined(LACED)
     across += free * (1.0 + 4.5 * flog) * (0.050 * sin(uSailTime * 9.0 + transformed.x * 2.6 - transformed.y * 1.1)
       + 0.022 * sin(uSailTime * 21.0 + transformed.x * 5.5 + transformed.y * 2.3) + 0.085 * sin(uSailTime * 1.7 + transformed.y * 0.35));
   #endif
   transformed.x = luff - (aft * cos(swing) - across * sin(swing));
   transformed.z = across * cos(swing) + aft * sin(swing);`
+
+const SHADOW_FROM_LIT_SIDE = THREE.ShaderChunk.shadowmap_vertex.replace(/(vec3 shadowWorldNormal = .*;)/, '$1\nif (dot(shadowWorldNormal, uSun) < 0.0) shadowWorldNormal = -shadowWorldNormal;')
 
 const WHEEL_MOTION = /* glsl */`
   vec3 axle = vec3(-0.9903, 0.1392, 0.0), arm = transformed - vec3(2.626, 1.105, 0.0);
@@ -74,7 +116,8 @@ function animate(mesh, declare, motion, defines = {}, wash = false) {
           .replace('#include <color_fragment>', `#include <color_fragment>\n${WASH}\n${WET_COLOUR}\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.78, 0.79), froth * 0.92);`)
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${WET_ROUGHNESS}`)
       }
-      if (motion === SAIL_MOTION) shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nif (uSide < 0.0) objectNormal.z = -objectNormal.z;')
+      if (motion === SAIL_MOTION) shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nif (uSide < 0.0) objectNormal.xy = -objectNormal.xy;')
+        .replace('#include <shadowmap_vertex>', SHADOW_FROM_LIT_SIDE)
     }
     material.customProgramCacheKey = () => motion + JSON.stringify(defines) + wash
     return material
@@ -100,8 +143,9 @@ function rainOnGlass(material) {
 
 export function animateRig(mesh) {
   const name = mesh.name.replace(/_/g, ' ')
-  if (/^(Sails|Main) set/.test(name)) {
-    animate(mesh, SAIL_UNIFORMS, SAIL_MOTION, { .../sailcloth|canvas/.test(name) && { CLOTH: 1 }, ...name.startsWith('Main') && { MAIN: 1 } }, true)
+  if (/^(Sails|Main) /.test(name)) {
+    const cloth = /^(Main sail|Sails gear)|^Sails set (sailcloth|canvas)/.test(name), laced = name.startsWith('Main dutchman')
+    animate(mesh, SAIL_UNIFORMS + MAIN_SHAPE, SAIL_MOTION, { ...cloth && { CLOTH: 1 }, ...laced && { LACED: 1 }, ...name.startsWith('Main') && { MAIN: 1 } }, true)
     mesh.material.side = THREE.DoubleSide
   } else if (name === 'Booms and covers canvas sage') animate(mesh, 'uniform float uCovered;', COVER_MOTION, {}, true)
   else if (/^Hardware (honey|rope plain)/.test(name)) animate(mesh, 'uniform float uWheel;', WHEEL_MOTION, {}, true)

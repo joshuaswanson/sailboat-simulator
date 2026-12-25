@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import gear
 import rig
 from lib import *
 
@@ -22,19 +23,14 @@ for name in ("Water", "Cameras"):
     discard(name, lambda ob: True)
 discard("Booms and covers", lambda ob: x_mean(ob) < 60)
 discard("Furled genoa", lambda ob: ob.name.startswith("Genoa sheet"))
-discard("Sails set", lambda ob: ob.name.startswith(("Genoa", "Mainsheet bail")))
-
-def move(ob, collection):
-    ob.users_collection[0].objects.unlink(ob)
-    bpy.data.collections[collection].objects.link(ob)
-
-use_collection("Main set")
-for ob in list(bpy.data.collections["Sails set"].objects):
-    if x_mean(ob) > 60:
-        move(ob, "Main set")
+discard("Sails set", lambda ob: not ob.name.startswith("Mizzen") or ob.name.startswith("Mizzen boom"))
 for ob in list(bpy.data.collections["Booms and covers"].objects):
     if ob.name.startswith("Mainsheet bail"):
-        move(ob, "Hardware")
+        bpy.data.collections["Booms and covers"].objects.unlink(ob)
+        bpy.data.collections["Hardware"].objects.link(ob)
+discard("Booms and covers", lambda ob: not ob.name.startswith(("Main sail cover", "Cover fastener", "Rope coil")))
+build_materials()
+gear.build(SIDE)
 
 use_collection("Sails set")
 foot, head = rig.STEM_FITTING, np.array([rig.main_x(rig.CAP) + 2.6, 0, rig.CAP + 1])
@@ -77,4 +73,4 @@ for i, x in enumerate(xs):
     s = up[np.abs(up[:, 0, 0] - x).argmin()]
     half[:, i] = np.where(zs < s[0, 2], 0, np.interp(zs, s[:, 2], s[:, 1]))
 (HERE / "viewer" / "hull.json").write_text(json.dumps({"length": float(xs[-1]), "bottom": -0.9, "top": 1.7, "columns": 96, "rows": 40, "sheer": np.round([np.interp(x, up[:, -1, 0], up[:, -1, 2]) for x in xs], 3).tolist(), "half": np.round(half, 3).ravel().tolist()}))
-print("PARTS", sorted(o.name for o in bpy.context.scene.objects if o.name.startswith(("Sails", "Booms", "Furled"))))
+print("PARTS", sorted(o.name for o in bpy.context.scene.objects if o.name.startswith(("Main", "Sails", "Booms", "Furled"))))
