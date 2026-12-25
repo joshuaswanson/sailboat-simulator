@@ -5,14 +5,22 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils
 const EYE = new THREE.Vector3(-4.02, 2.20, 0.30)
 const FIELD = 74
 const STEADYING = 0.4
-const NECK = { stiffness: 70, damping: 9, reach: 0.22 }
+const NECK = { stiffness: 70, damping: 9, reach: 0.13 }
+const SECONDS_TO_SWITCH = 2.5
+const ROUND_THE_SHEET = 0.32
 const LOOK_AHEAD = -0.24
 
 export function createHelmView(canvas, ship) {
   const camera = new THREE.PerspectiveCamera(FIELD, 1, 0.04, 4000)
   const level = new THREE.Quaternion(), look = new THREE.Quaternion(), angles = new THREE.Euler(0, 0, 0, 'YXZ')
   const drags = new Map(), socket = new THREE.Vector3(), before = new THREE.Vector3(), velocity = new THREE.Vector3(), jolt = new THREE.Vector3(), head = new THREE.Vector3(), headSpeed = new THREE.Vector3()
-  let settled = false, clock = 0
+  let settled = false, clock = 0, seat = 1, berth = 1, waiting = 0
+
+  function chooseSide(dt) {
+    waiting = ship.tack === seat ? 0 : waiting + dt
+    if (waiting > SECONDS_TO_SWITCH) seat = ship.tack
+    berth += clamp(seat - berth, -1.6 * dt, 1.6 * dt)
+  }
 
   function throwHead(dt) {
     velocity.subVectors(socket, before).divideScalar(dt)
@@ -53,6 +61,8 @@ export function createHelmView(canvas, ship) {
       active = on
       drags.clear()
       settled = false
+      seat = berth = ship.tack
+      waiting = 0
       head.set(0, 0, 0)
       headSpeed.set(0, 0, 0)
       yaw = shownYaw = 0
@@ -64,7 +74,8 @@ export function createHelmView(canvas, ship) {
       const ease = 1 - Math.exp(-18 * dt)
       shownYaw += (yaw - shownYaw) * ease
       shownPitch += (pitch - shownPitch) * ease
-      ship.group.localToWorld(socket.set(EYE.x, EYE.y, -EYE.z * ship.side))
+      if (moving) chooseSide(dt)
+      ship.group.localToWorld(socket.set(EYE.x + ROUND_THE_SHEET * (1 - berth ** 4), EYE.y, -EYE.z * berth))
       if (moving) throwHead(dt)
       camera.position.addVectors(socket, head)
       if (moving) clock += dt
