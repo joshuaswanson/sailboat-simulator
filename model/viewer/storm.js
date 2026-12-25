@@ -10,6 +10,7 @@ import { createDeckWater } from './deck.js'
 import { createMainsail } from './mainsail.js'
 import { createSounder, immersed } from './beneath.js'
 import { createShark } from './shark.js'
+import { hoist, onSetSail } from './title.js'
 import { createPad } from './pad.js'
 import { createWaterline } from './waterline.js'
 import { createLens } from './lens.js'
@@ -126,7 +127,7 @@ let aboard = false
 function setAboard(on) {
   aboard = on
   helm.setActive(on)
-  controls.enabled = !on
+  controls.enabled = !on && castOff === 1
   under.style.opacity = 0
   lens?.dry()
   views.forEach(b => b.setAttribute('aria-pressed', (b.value === 'helm') === on))
@@ -135,7 +136,7 @@ function setAboard(on) {
 views.forEach(b => b.addEventListener('click', () => { setAboard(b.value === 'helm'); b.blur() }))
 addEventListener('keydown', e => { if (e.code === 'Escape' && aboard) setAboard(false) })
 addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || !(e.code in HELM || e.code in THROTTLE)) return
+  if (!sailing || e.metaKey || e.ctrlKey || e.altKey || !(e.code in HELM || e.code in THROTTLE)) return
   e.preventDefault()
   slider.blur()
   held.add(e.code)
@@ -164,7 +165,7 @@ function setPaused(on) {
 }
 pauseButton.addEventListener('click', () => { setPaused(!paused); pauseButton.blur() })
 addEventListener('keydown', e => {
-  if (e.code !== 'Space' || e.repeat || e.target.closest?.('button')) return
+  if (!sailing || e.code !== 'Space' || e.repeat || e.target.closest?.('button')) return
   e.preventDefault()
   setPaused(!paused)
 })
@@ -177,12 +178,33 @@ const touchFirst = matchMedia('(pointer: coarse)').matches
 document.body.classList.toggle('touch', touchFirst)
 addEventListener('pointerdown', e => { if (e.pointerType === 'touch') document.body.classList.add('touch') }, true)
 
+const TITLE_VIEW = new THREE.Spherical(43, 0.93, -0.55), UPRIGHT_TITLE_VIEW = new THREE.Spherical(47, 0.93, 0.5)
+const SECONDS_TO_CAST_OFF = 3.2
+const sailingView = new THREE.Spherical(), between = new THREE.Spherical()
+let sailing = false, castOff = 0
+function compose() {
+  const beside = 1 - smoothstep(castOff, 0, 1), upright = innerHeight > innerWidth
+  if (beside) camera.setViewOffset(innerWidth, innerHeight, upright ? 0 : -0.21 * innerWidth * beside, upright ? -0.17 * innerHeight * beside : 0, innerWidth, innerHeight)
+  else camera.clearViewOffset()
+  camera.updateProjectionMatrix()
+}
+function approach(dt) {
+  if (sailing) castOff = Math.min(castOff + dt / SECONDS_TO_CAST_OFF, 1)
+  const k = smoothstep(castOff, 0, 1), far = Math.max(1, 0.75 / camera.aspect)
+  sailingView.setFromVector3(point.set(23, 6, 25).multiplyScalar(far).sub(controls.target))
+  const title = camera.aspect < 1 ? UPRIGHT_TITLE_VIEW : TITLE_VIEW
+  between.set(lerp(title.radius * far, sailingView.radius, k), lerp(title.phi, sailingView.phi, k), lerp(title.theta, sailingView.theta, k))
+  camera.position.setFromSpherical(between).add(controls.target)
+  compose()
+  if (castOff === 1) controls.enabled = !aboard
+}
+
 let sharpness = 1.6
 function resize() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, sharpness))
   renderer.setSize(innerWidth, innerHeight)
   camera.aspect = innerWidth / innerHeight
-  camera.updateProjectionMatrix()
+  compose()
   helm.frame(camera.aspect)
 }
 
@@ -349,11 +371,10 @@ function dive(aboardWater) {
 const UNZIPPED_MODEL_BYTES = 20.2e6
 
 async function start() {
-  const bar = document.getElementById('bar')
   const [hull, deck, { scene: model }] = await Promise.all([
     fetch('hull.json').then(r => r.json()),
     fetch('deck.json').then(r => r.json()),
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('la-vie-en-rose-storm.glb', e => { bar.firstChild.style.width = `${Math.min(100, 100 * e.loaded / UNZIPPED_MODEL_BYTES)}%` }),
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('la-vie-en-rose-storm.glb', e => { hoist(0.95 * e.loaded / UNZIPPED_MODEL_BYTES) }),
   ])
   lines = hull
   model.traverse(o => {
@@ -375,12 +396,15 @@ async function start() {
   const sea = createSea(hull, deck, LIGHT)
   scene.add(sea.mesh)
 
-  camera.position.set(23, 6.0, 25).multiplyScalar(Math.max(1, 0.75 / camera.aspect))
   let t = 20, last = performance.now(), sunk = -1
   for (let i = 0; i < 600; i++) ship.step(t += 0.02, 0.02)
   soak(60, { rain: rainfall(), wash: 0, warmth: 0 })
-  bar.style.opacity = 0
   renderer.domElement.classList.add('ready')
+  onSetSail(() => {
+    sailing = true
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) castOff = 1
+    approach(0)
+  })
   const advance = dt => {
     t += dt
     changeWeather(t, dt)
@@ -428,8 +452,9 @@ async function start() {
     keepUp((now - last) / 1000)
     last = now
     if (!paused) advance(dt)
+    if (castOff < 1) approach(dt)
     const turning = controls.autoRotate
-    if (paused) controls.autoRotate = false
+    if (paused || castOff < 1) controls.autoRotate = false
     controls.update()
     controls.autoRotate = turning
     if (aboard) helm.update(dt, !paused)
@@ -460,7 +485,6 @@ async function start() {
 }
 
 start().catch(e => {
-  document.getElementById('bar').style.opacity = 0
-  document.getElementById('error').textContent = 'The model could not be loaded'
+  document.getElementById('error').textContent = 'The boat could not be loaded. Reload the page to try again.'
   console.error(e)
 })
