@@ -90,8 +90,38 @@ export function seenHeight(x, z, secondsAhead = 0) {
 export const submerged = { value: 0 }
 const MURK = [0.016, 0.056, 0.057], CLARITY = 0.05
 const murkiness = () => MURK.map(c => c * (1 + 0.5 * weather.fair))
+const GLOOM_GLSL = /* glsl */'float gloom(vec3 d) { return d.y > 0.0 ? 1.0 + 1.6 * d.y : 1.0 + 0.9 * max(d.y * 1.8, -1.0); }'
 const MURK_GLSL = /* glsl */`
-  vec3 murk(vec3 d) { return vec3(${MURK.join(', ')}) * (1.0 + 0.5 * uFair) * (d.y > 0.0 ? 1.0 + 1.6 * d.y : 1.0 + 0.9 * max(d.y * 1.8, -1.0)); }`
+  ${GLOOM_GLSL}
+  vec3 murk(vec3 d) { return vec3(${MURK.join(', ')}) * (1.0 + 0.5 * uFair) * gloom(d); }`
+
+const CLEAR_OF_THE_HULL = '7.0'
+const BACKLIT = 0.75
+const LOSS_PER_METRE = [0.16, 0.035, 0.045]
+Object.assign(THREE.ShaderChunk, {
+  fog_pars_vertex: '#ifdef USE_FOG\nvarying vec3 vFogView;\n#endif',
+  fog_vertex: '#ifdef USE_FOG\nvFogView = mvPosition.xyz;\n#endif',
+  fog_pars_fragment: /* glsl */`
+    #ifdef USE_FOG
+      uniform vec3 fogColor;
+      uniform float fogDensity;
+      varying vec3 vFogView;
+      ${GLOOM_GLSL}
+    #endif`,
+  fog_fragment: /* glsl */`
+    #ifdef USE_FOG
+      if (fogDensity > 0.0) {
+        float fogReach = length(vFogView);
+        vec4 fogWater = vec4(fogColor * gloom(transpose(mat3(viewMatrix)) * vFogView / fogReach), 1.0);
+        #ifdef TONE_MAPPING
+          fogWater.rgb = toneMapping(fogWater.rgb);
+        #endif
+        fogWater = linearToOutputTexel(fogWater);
+        vec3 fogSeen = gl_FragColor.rgb * mix(vec3(1.0), ${BACKLIT} * exp(-vec3(${LOSS_PER_METRE.join(', ')}) * fogReach), fogDensity / ${CLARITY});
+        gl_FragColor.rgb = mix(fogWater.rgb, fogSeen, exp(-pow(fogReach * fogDensity, 2.0)));
+      }
+    #endif`,
+})
 
 export function createMurk() {
   const fog = new THREE.FogExp2(0, 0)
@@ -100,8 +130,7 @@ export function createMurk() {
     update(depth) {
       submerged.value = THREE.MathUtils.smoothstep(depth, -0.2, -0.05)
       fog.density = CLARITY * THREE.MathUtils.smoothstep(depth, 0, 0.18)
-      const [r, g, b] = murkiness(), least = Math.min(r, g, b), toe = least < 0.08 ? least - 6.25 * least * least : 0.04
-      fog.color.setRGB(r - toe, g - toe, b - toe).convertLinearToSRGB().multiplyScalar(0.42)
+      fog.color.setRGB(...murkiness(), THREE.SRGBColorSpace)
     },
   }
 }
@@ -331,7 +360,8 @@ export function createSea(hull, deck, light) {
         vec2 deckAt = (b.xz - uSolidSpan.xy) * uSolidSpan.zw;
         float held = 1.0, solid = uToBoat[1].y > 0.8 ? texture2D(uSolid, deckAt).r : texture2D(uSolid, deckAt).g, clear = 1.0 - smoothstep(-0.08, 0.14, over);
         if (!upright) clear = 1.0;
-        if (hb > 0.02 && gap < -0.02) {
+        bool fromTheDeep = uImmersed && length(cameraPosition.xz) > ${CLEAR_OF_THE_HULL};
+        if (hb > 0.02 && gap < -0.02 && !fromTheDeep) {
           float drowned = upright ? texture2D(uDrowned, deckAt).a : 1.0;
           if (b.y < solid - 0.02 || over < 0.0 && drowned < 0.5) discard;
           held = smoothstep(0.2, 0.7, drowned);
