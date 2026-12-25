@@ -1,29 +1,28 @@
-"""Writes the name into viewer/index.html, and viewer/icon.svg. Run: uv run --no-project --with fonttools --with numpy python logo.py /System/Library/Fonts/Supplemental/Baskerville.ttc"""
+"""Writes the name into viewer/index.html, and the ring and icons beside it from life_ring.py's render. Run: uv run --no-project --with fonttools --with pillow python logo.py /System/Library/Fonts/Supplemental/Baskerville.ttc RING.png"""
 import re
 import sys
 from pathlib import Path
 
-import numpy as np
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
+from PIL import Image, ImageDraw
 
 VIEWER = Path(__file__).parent / "viewer"
-SEA, CLOTH, BUOY = "#0b3a49", "#f8f1dc", "#d9573f"
+SEA, CLOTH = "#0b3a49", "#f8f1dc"
 NAME, SIZE, TRACKING = "Sailboat Simulator", 80, 2
+RING_IN_FRAME = 2.6 / 3.1
 
-def polar(x, y, radius, degrees):
-    a = np.radians(degrees)
-    return f"{x + radius * np.cos(a):.2f} {y + radius * np.sin(a):.2f}"
+def life_ring(x, y, across):
+    return f'<image href="ring.webp" x="{x - across / 2:.1f}" y="{y - across / 2:.1f}" width="{across:.1f}" height="{across:.1f}"/>'
 
-def band(x, y, outer, inner, middle, half):
-    return f"M{polar(x, y, outer, middle - half)}A{outer:.2f} {outer:.2f} 0 0 1 {polar(x, y, outer, middle + half)}L{polar(x, y, inner, middle + half)}A{inner:.2f} {inner:.2f} 0 0 0 {polar(x, y, inner, middle - half)}Z"
-
-def life_ring(x, y, outer, inner):
-    canvas = "".join(band(x, y, outer, inner, turn, 27) for turn in range(0, 360, 90))
-    straps = "".join(band(x, y, outer * 1.03, inner * 0.94, turn, 14.5) for turn in range(45, 405, 90))
-    return f'<path d="{canvas}"/><path fill="{BUOY}" d="{straps}"/>'
+def icon(ring, side, corner):
+    big = Image.new("RGBA", (4 * side, 4 * side))
+    ImageDraw.Draw(big).rounded_rectangle((0, 0, 4 * side - 1, 4 * side - 1), 4 * corner, fill=SEA)
+    ring = ring.resize((round(3.6 * side),) * 2, Image.LANCZOS)
+    big.alpha_composite(ring, ((4 * side - ring.width) // 2,) * 2)
+    return big.resize((side, side), Image.LANCZOS)
 
 def wordmark(font):
     glyphs, cmap, scale = font.getGlyphSet(), font.getBestCmap(), SIZE / font["head"].unitsPerEm
@@ -34,9 +33,8 @@ def wordmark(font):
     for i, letter in enumerate(NAME):
         glyph = glyphs[cmap[ord(letter)]]
         if i == ring_at:
-            outer = 0.56 * x_height
-            ring = life_ring(x + 0.6 * x_height, -x_height / 2, outer, 0.56 * outer)
-            x += 1.2 * x_height + TRACKING
+            ring = life_ring(x + 0.7 * x_height, -x_height / 2, 1.24 * x_height / RING_IN_FRAME)
+            x += 1.4 * x_height + TRACKING
         else:
             glyph.draw(TransformPen(letters, (scale, 0, 0, -scale, x, 0)))
             x += glyph.width * scale + TRACKING
@@ -44,9 +42,12 @@ def wordmark(font):
 
 def main():
     drawing, width = wordmark(TTFont(sys.argv[1], fontNumber=0))
-    title = f'<svg id="name" viewBox="0 -62 {width:.0f} 66" role="img" aria-label="{NAME}" fill="{CLOTH}"><g class="faint">{drawing}</g><g class="filled">{drawing}</g></svg>'
+    title = f'<svg id="name" viewBox="0 -62 {width:.0f} 70" role="img" aria-label="{NAME}" fill="{CLOTH}"><g class="faint">{drawing}</g><g class="filled">{drawing}</g></svg>'
     page = VIEWER / "index.html"
     page.write_text(re.sub(r'<svg id="name".*?</svg>', lambda _: title, page.read_text(), flags=re.S))
-    (VIEWER / "icon.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="{SEA}"/><g fill="{CLOTH}">{life_ring(32, 32, 23, 12.4)}</g></svg>')
+    ring = Image.open(sys.argv[2]).convert("RGBA")
+    ring.resize((320, 320), Image.LANCZOS).save(VIEWER / "ring.webp", quality=90, method=6)
+    icon(ring, 180, 0).convert("RGB").save(VIEWER / "icon.png", optimize=True)
+    icon(ring, 64, 14).save(VIEWER / "favicon.png", optimize=True)
 
 main()
