@@ -237,7 +237,9 @@ function waterMaterial(layer, light, time) {
         vec2 first = vBoat.xz - flow * a / 2.2 + floor(beat) * 0.37, second = vBoat.xz - flow * b / 2.2 + floor(beat + 0.5) * 0.37 + 0.19;
         float froth = mix(web(first), web(second), blend);
         vec2 chop = mix(swirl(first), swirl(second), blend) * (0.10 + 0.32 * min(pace, 1.6));
-        vec2 sheet = vec2((vBoat.x + vBoat.z * 0.8 - (vBoat.y - 1.3) * (uUp.x + uUp.z * 0.8) / uUp.y) * 2.2, vBoat.y * 0.45 + uTime * 1.5);
+        vec2 sheet = vec2((vBoat.x + vBoat.z * 0.8 - (vBoat.y - 1.3) * (uUp.x + uUp.z * 0.8) / uUp.y) * 2.2, vBoat.y * 0.8 + uTime * 1.7);
+        sheet.x += (vnoise(vec2(sheet.x * 1.1, sheet.y * 1.6)) - 0.5) * 0.8 + (vnoise(vec2(sheet.x * 3.7 + 9.0, sheet.y * 4.0)) - 0.5) * 0.22;
+        float torn = smoothstep(0.30, 0.72, vnoise(vec2(sheet.x * 1.3 + 5.0, sheet.y * 1.1)) * 0.65 + vnoise(sheet * vec2(3.1, 2.6)) * 0.35);
         float streaks = texture2D(uLace, sheet).r * 0.6 + texture2D(uLace, sheet * vec2(2.3, 1.3) + 0.4).r * 0.4;
         froth = mix(froth, streaks, falling);
 
@@ -247,7 +249,7 @@ function waterMaterial(layer, light, time) {
         vec3 r = reflect(-eye, n);
         r.y = abs(r.y) + 0.05;
 
-        float white = clamp(s.b * 0.75 + falling * 0.45 + 0.12 * smoothstep(0.8, 1.8, pace), 0.0, 1.0);
+        float white = clamp(s.b * 0.75 + falling * mix(0.12, 0.46, torn) + 0.12 * smoothstep(0.8, 1.8, pace), 0.0, 1.0);
         float rim = (1.0 - smoothstep(0.003, 0.03, depth)) * white;
         float foam = smoothstep(0.86 - 0.55 * white, 1.12 - 0.55 * white, froth + 0.15 * rim) * smoothstep(0.02, 0.25, white);
         float level = dimples(vBoat.xz);
