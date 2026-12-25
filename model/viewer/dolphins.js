@@ -4,10 +4,10 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { origin, seenHeight, weather } from './sea.js'
 
 const { clamp, randFloat, damp } = THREE.MathUtils
-const POD = 5, LENGTH = 2.6, NOSE = 1.1, SPEED = 5, GRAVITY = 9.81
+const POD = 5, LENGTH = 3.4, NOSE = 1.4, SPEED = 5, GRAVITY = 9.81
 const CALM_ENOUGH = 1.5
 const ABEAM = [24, 34], ASTERN = 55, GONE_AHEAD = 65, LONGEST_VISIT = 70, SHARPEST_TURN = 0.25
-const CRUISING_DEPTH = 1.5, OUT_OF_SIGHT = 3.5
+const CRUISING_DEPTH = 1.8, OUT_OF_SIGHT = 3.5
 const BETWEEN_LEAPS = [2.2, 5.5], SECONDS_APART = 0.35
 
 const VISITS = { first: [20, 45], between: [80, 180] }
@@ -74,7 +74,7 @@ export function createDolphins(renderer, scene, ship, splash) {
     leaving = false
     visit = 0
     pod.forEach((d, i) => Object.assign(d, {
-      back: i * 2.6 + randFloat(0, 1.6), out: (i % 2 ? 1 : -1) * randFloat(0.9, 3.4), sway: randFloat(0, 6.3),
+      back: i * 3.4 + randFloat(0, 1.8), out: (i % 2 ? 1 : -1) * randFloat(1.2, 4.2), sway: randFloat(0, 6.3),
       y: -OUT_OF_SIGHT, rise: 0, pitch: 0, leaping: false, airborne: false, dived: false, rest: randFloat(0.5, 4), pace: randFloat(8, 10),
     }))
   }
