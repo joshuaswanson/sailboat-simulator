@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { UPRIGHT, origin, waterHeight } from './sea.js'
 
-const { clamp, lerp } = THREE.MathUtils
+const { clamp, lerp, smoothstep } = THREE.MathUtils
 const G = 9.81
 const STEP = 1 / 150
 const FILM = 0.0015
@@ -15,6 +15,9 @@ const SHEET = 0.05
 export const DROP = 0.25
 const COCKPIT_DRAIN = 0.14
 const FREEING_PORTS = 0.35
+const LAID_OVER = [0.72, 0.9]
+const CLINGING = 0.05
+const AWASH = 1, SHORE = 2
 
 export class SeaAlongside {
   constructor(from, to, half, columns = 14, rows = 6) {
@@ -45,8 +48,9 @@ export class SeaAlongside {
 }
 
 export class DeckFlow {
-  constructor(deck) {
+  constructor(deck, rail) {
     const { cell, start, columns, rows, inside, hooded, top, below } = deck, n = columns * rows
+    this.rail = rail
     Object.assign(this, { cell, start, columns, rows, inside, hooded, n, volume: 0, stir: 0, shipped: 0, tumbled: false, owed: 0 })
     this.under = new Int32Array(n).fill(-1)
     const sheltered = []
@@ -70,6 +74,9 @@ export class DeckFlow {
     this.tilt = new Float32Array(n)
     this.reach = new Float32Array(n)
     this.sunken = new Uint8Array(n)
+    this.reached = new Uint8Array(n)
+    this.queue = new Int32Array(n)
+    this.tipped = 0
     for (const i of this.well) if (i < n) this.sunken[i] = 1
   }
 
@@ -231,6 +238,32 @@ export class DeckFlow {
     return Math.sqrt(energy / mass)
   }
 
+  letSeaIn(dt, up, sea) {
+    this.tipped = 1 - smoothstep(up.y, ...LAID_OVER)
+    this.reached.fill(0)
+    if (!this.tipped) return
+    const { n, columns, inside, open, under, bed, depth, froth, reached, queue, rail, x, z } = this
+    let waiting = 0
+    const enter = (g, sill) => {
+      if (!inside[g] || reached[g] === AWASH) return
+      const level = sea.at(x[g], z[g]), floor = bed[under[g] < 0 ? g : under[g]] + 0.01
+      if (level < floor) reached[g] = SHORE
+      if (level < Math.max(sill, floor)) return
+      reached[g] = AWASH
+      queue[waiting++] = g
+    }
+    for (let g = columns; g < n - columns; g++) if (inside[g] && (open[g - 1] || open[g + 1] || open[g - columns] || open[g + columns])) enter(g, rail[g % columns])
+    for (let k = 0; k < waiting; k++) for (const step of [1, -1, columns, -columns]) enter(queue[k] + step, -Infinity)
+    const filling = (1 - Math.exp(-10 * dt)) * this.tipped, shedding = 1 - Math.exp(-5 * dt * this.tipped)
+    for (let i = 0; i < this.count; i++) {
+      if (open[i]) continue
+      if (i < n && reached[i] === AWASH) {
+        depth[i] += (Math.max(sea.at(x[i], z[i]) - bed[i], 0) - depth[i]) * filling
+        froth[i] += (0.5 - froth[i]) * filling
+      } else if (depth[i] > CLINGING) depth[i] -= (depth[i] - CLINGING) * shedding
+    }
+  }
+
   refill(sea) {
     this.speed.fill(0)
     for (let i = 0; i < this.count; i++) if (!this.open[i]) {
@@ -255,6 +288,7 @@ export class DeckFlow {
     this.owed = Math.min(this.owed + dt, 0.05)
     for (; this.owed >= STEP; this.owed -= STEP) this.step(STEP, up, sea, stream)
     this.toss(dt, up, sea.crest - base)
+    this.letSeaIn(dt, up, sea)
     this.drain(dt)
     const energy = clamp(this.motion() * 1.1, 0, 1)
     this.stir += (energy - this.stir) * (1 - Math.exp(-4 * dt))

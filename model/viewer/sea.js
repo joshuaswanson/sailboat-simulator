@@ -223,7 +223,7 @@ function ringGrid(rings, spokes, outer) {
 export const washed = { uSwell: { value: null }, uSwellAt: { value: new THREE.Vector4() }, uDrowned: { value: null } }
 
 function decks(deck) {
-  const t = new THREE.DataTexture(Float32Array.from(deck.top, h => h / 1000), deck.columns, deck.rows, THREE.RedFormat, THREE.FloatType)
+  const t = new THREE.DataTexture(Float32Array.from({ length: deck.top.length * 2 }, (_, i) => (i % 2 && deck.hooded[i >> 1] ? deck.below : deck.top)[i >> 1] / 1000), deck.columns, deck.rows, THREE.RGFormat, THREE.FloatType)
   t.minFilter = t.magFilter = THREE.LinearFilter
   t.needsUpdate = true
   return t
@@ -331,7 +331,7 @@ export function createSea(hull, deck, light) {
         bool upright = uToBoat[1].y > ${UPRIGHT};
         float over = b.y - rail(b.x), hb = halfBreadth(upright && over > 0.0 ? vec3(b.x, rail(b.x), b.z) : b), gap = abs(b.z) - hb;
         vec2 deckAt = (b.xz - uSolidSpan.xy) * uSolidSpan.zw;
-        float onDeck = 0.0, solid = texture2D(uSolid, deckAt).r, clear = 1.0 - smoothstep(-0.08, 0.14, over);
+        float onDeck = 0.0, solid = uToBoat[1].y > 0.8 ? texture2D(uSolid, deckAt).r : texture2D(uSolid, deckAt).g, clear = 1.0 - smoothstep(-0.08, 0.14, over);
         if (!upright) clear = 1.0;
         if (hb > 0.02 && gap < -0.02) {
           if (over < 0.0 || b.y < solid - 0.02) discard;
@@ -385,10 +385,16 @@ export function createSea(hull, deck, light) {
         float breaking = smoothstep(0.60, 0.98, vFold + (patchy - 0.5) * 0.85);
         float spent = smoothstep(0.32, 0.95, vTrail + (patchy - 0.5) * 0.9);
         vec2 along = vec2(dot(world, wind), dot(world, vec2(-wind.y, wind.x)));
-        float streak = (texture2D(uLace, vec2(along.x / 34.0, along.y / 6.5) + ripple * 0.035).r * 0.6 + texture2D(uLace, vec2(along.x / 83.0 + along.y / 190.0, along.y / 14.7) + 0.37).r * 0.5) * smoothstep(0.42, 0.85, vnoise(vec2(along.x * 0.022, along.y * 0.16)));
+        float drawn = along.y + (vnoise(along * vec2(0.021, 0.045)) - 0.5) * 7.0 + (vnoise(along * vec2(0.09, 0.17) + 9.0) - 0.5) * 1.6;
+        float torn = texture2D(uLace, vec2(along.x / 9.5, drawn / 2.3)).r * 0.55 + texture2D(uLace, vec2(along.x / 4.1 + 0.4, drawn / 1.15 + 0.2)).r * 0.45;
+        float row = 1.0 - abs(2.0 * vnoise(vec2(along.x * 0.055, drawn * 0.33)) - 1.0), broken = vnoise(vec2(along.x * 0.13 + 20.0, drawn * 0.5));
+        float gathered = pow(row, 3.0) * smoothstep(0.30, 0.62, broken) * smoothstep(0.15, 0.6, patchy), near = 1.0 - smoothstep(35.0, 140.0, far);
+        float streak = mix(gathered * 0.30, smoothstep(0.62 - 0.34 * gathered, 0.92 - 0.30 * gathered, torn + 0.22 * gathered) * smoothstep(0.02, 0.35, gathered), near);
+        float mottled = texture2D(uLace, vec2(along.x / 31.0, drawn / 8.7) + 0.6).r * 0.5 + vnoise(vec2(along.x * 0.35, drawn * 1.1)) * 0.3 + torn * 0.2;
+        float veil = uHurricane * (0.12 + 0.38 * smoothstep(0.32, 0.68, mottled) * (0.45 + 0.55 * patchy));
         float foam = breaking * smoothstep(0.40, 0.74, lace + breaking * 0.24);
         foam = max(foam, spent * smoothstep(0.34, 0.66, lace) * 0.62);
-        foam = max(foam, smoothstep(0.22 - 0.16 * uHurricane, 0.62 - 0.12 * uHurricane, streak) * (0.26 + 0.26 * uHurricane) * uGale * (0.4 + 1.0 * lace) * (1.0 - 0.7 * smoothstep(40.0, 220.0, far)));
+        foam = max(foam, streak * smoothstep(0.7, 2.0, uGale) * 0.85 + veil * (1.0 - streak));
 
         float shallow = 1.0 - smoothstep(0.0, 0.45, b.y - max(solid, rail(b.x)));
         c = mix(c, vec3(0.10, 0.20, 0.20), onDeck * (0.35 + 0.35 * shallow));

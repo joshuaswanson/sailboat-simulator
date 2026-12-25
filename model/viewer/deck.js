@@ -51,12 +51,13 @@ class Layer {
   }
 
   update(sea, dt) {
-    const { flow, cellOf, solid, neighbours, drowned } = this, { smoothstep } = THREE.MathUtils, ease = 1 - Math.exp(-9 * dt), { bed, head, froth, u, v, open, level } = flow
+    const { flow, cellOf, solid, neighbours, drowned } = this, { smoothstep } = THREE.MathUtils, ease = 1 - Math.exp(-9 * dt), swiftly = 1 - Math.exp(-25 * dt), { bed, head, froth, u, v, open, level } = flow
     const surface = this.surface.image.data, motion = this.motion.image.data
     const seaCovers = (g, open) => smoothstep(open - this.rail[g % flow.columns], 0.03, 0.13) * (flow.inside[g] ? smoothstep(open - bed[g], 0.03, 0.13) : 1)
     const drown = (g, height, deep) => {
-      const open = sea.at(flow.x[g], flow.z[g]), target = this.exposed[g] * smoothstep(open - this.rail[g % flow.columns], 0, 0.1) * smoothstep(deep, 0.45, 0.9) * (1 - smoothstep(Math.abs(open - height), 0.12, 0.38))
-      drowned[g] = Math.min(drowned[g] + (target - drowned[g]) * ease, seaCovers(g, open))
+      const open = sea.at(flow.x[g], flow.z[g]), settled = this.exposed[g] * smoothstep(open - this.rail[g % flow.columns], 0, 0.1) * smoothstep(deep, 0.45, 0.9) * (1 - smoothstep(Math.abs(open - height), 0.12, 0.38))
+      const swept = (flow.reached[g] > 0 || !flow.inside[g]) * smoothstep(flow.tipped, 0, 0.35)
+      drowned[g] = Math.max(Math.min(drowned[g] + (Math.max(settled, swept) - drowned[g]) * (swept ? swiftly : ease), swept ? 1 : seaCovers(g, open)), 0)
       motion[g * 4 + 3] = drowned[g]
       surface[g * 4] = height + (open + 0.012 - height) * smoothstep(drowned[g], 0.1, 0.5)
     }
@@ -95,7 +96,7 @@ class Layer {
       motion[o + 2] = wall && own - height > DROP ? 1 : 0
       if (!drowned) return
       if (flooding) {
-        drowned[g] = Math.min(drowned[g] + (1 - drowned[g]) * ease, seaCovers(g, level[c]))
+        drowned[g] = flow.tipped > 0.35 ? 1 : Math.min(drowned[g] + (1 - drowned[g]) * ease, seaCovers(g, level[c]))
         motion[o + 3] = drowned[g]
       } else drown(g, surface[o], wall ? deep : 0)
     })
@@ -361,7 +362,7 @@ function createFalls(flow, light, time) {
       falls.forEach((f, i) => ends.forEach((array, end) => {
         const other = falls[beside[i][end]], joined = other && other.time && f.time && Math.abs(other.lip - f.lip) < 0.15
         const blend = key => joined ? (f[key] + other[key]) / 2 : f[key]
-        array.set([joined ? (flow.head[f.high] + flow.head[other.high]) / 2 : flow.head[f.high], f.time ? (joined ? blend('flow') : f.flow * 0.3) : 0, blend('time'), blend('exit')], i * 4)
+        array.set([joined ? (flow.head[f.high] + flow.head[other.high]) / 2 : flow.head[f.high], f.time ? (joined ? blend('flow') : f.flow * 0.3) * (1 - 0.9 * flow.tipped) : 0, blend('time'), blend('exit')], i * 4)
       }))
       for (const attribute of attributes) attribute.needsUpdate = true
     },
@@ -369,12 +370,13 @@ function createFalls(flow, light, time) {
 }
 
 export function createDeckWater(deck, hull, light, midships) {
-  const flow = new DeckFlow(deck), wash = new HullWash(hull), last = deck.start + deck.cell * (deck.columns - 1), half = deck.cell * (deck.rows - 1) / 2
+  const wash = new HullWash(hull), last = deck.start + deck.cell * (deck.columns - 1), half = deck.cell * (deck.rows - 1) / 2
   const sea = new SeaAlongside(deck.start, last, half), time = { value: 0 }
   const rail = Float32Array.from({ length: deck.columns }, (_, i) => {
     const along = clamp((deck.start + deck.cell * i) / hull.length, 0, 1) * (hull.sheer.length - 1), at = Math.min(Math.floor(along), hull.sheer.length - 2)
     return THREE.MathUtils.lerp(hull.sheer[at], hull.sheer[at + 1], along - at) - 0.05
   })
+  const flow = new DeckFlow(deck, rail)
   const upper = new Layer(flow, Int32Array.from({ length: flow.n }, (_, g) => flow.inside[g] || [1, -1, deck.columns, -deck.columns].some(d => flow.inside[g + d]) ? g : -1), Float32Array.from(deck.top, h => h / 1000), new Float32Array(flow.n), rail)
   const sheltered = Int32Array.from({ length: flow.n }, (_, g) => flow.hooded[g] ? flow.under[g] : flow.hooded[g + 1] && !flow.hooded[g - 1] && flow.x[g] < 4 ? g : -1)
   const lower = new Layer(flow, sheltered, Float32Array.from(deck.below, h => h / 1000))
