@@ -1,11 +1,11 @@
-const name = document.getElementById('name'), button = document.getElementById('go')
+const line = document.getElementById('loading'), button = document.getElementById('go')
 let loaded = 0, shown = 0, last = performance.now()
 
 function draw(now) {
   shown += (loaded - shown) * (1 - Math.exp(-5 * Math.min((now - last) / 1000, 0.1)))
   last = now
   if (shown > 0.999) shown = 1
-  name.style.setProperty('--loaded', shown)
+  line.style.setProperty('--loaded', shown)
   if (shown < 1) requestAnimationFrame(draw)
 }
 requestAnimationFrame(draw)
