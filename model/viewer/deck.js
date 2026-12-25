@@ -142,9 +142,9 @@ class Layer {
   }
 }
 
-const beneath = { uBeneath: { value: null } }, frame = new THREE.Vector2()
+export const beneath = { uBeneath: { value: null } }, frame = new THREE.Vector2()
 
-function lookBeneath(renderer) {
+export function lookBeneath(renderer) {
   renderer.getDrawingBufferSize(frame)
   const seen = beneath.uBeneath.value
   if (seen?.image.width !== frame.x || seen.image.height !== frame.y) {

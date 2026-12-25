@@ -63,6 +63,44 @@ export function waterHeight(x, z, shortest = 5) {
   return y
 }
 
+export function seenHeight(x, z) {
+  const { smoothstep } = THREE.MathUtils
+  let px = x, pz = z, y = 0
+  for (let pass = 0; pass < 4; pass++) {
+    const spacing = Math.max(Math.hypot(px, pz) * 0.03, 1e-3)
+    let dx = 0, dz = 0
+    y = 0
+    for (const w of WAVES) {
+      const a = w.amplitude * smoothstep(w.length / spacing, 2, 5), p = w.k * (w.x * px + w.z * pz) + w.phase, s = Math.sin(p) * a * weather.steepness
+      dx -= w.x * s
+      dz -= w.z * s
+      y += Math.cos(p) * a
+    }
+    px = x - dx
+    pz = z - dz
+  }
+  return y
+}
+
+export const submerged = { value: 0 }
+const MURK = [0.034, 0.112, 0.108], CLARITY = 0.028
+const murkiness = () => MURK.map(c => c * (1 + 0.5 * weather.fair))
+const MURK_GLSL = /* glsl */`
+  vec3 murk(vec3 d) { return vec3(${MURK.join(', ')}) * (1.0 + 0.5 * uFair) * (d.y > 0.0 ? 1.0 + 1.1 * d.y : 1.0 + 0.8 * max(d.y, -1.0)); }`
+
+export function createMurk() {
+  const fog = new THREE.FogExp2(0, 0)
+  return {
+    fog,
+    update(depth) {
+      submerged.value = THREE.MathUtils.smoothstep(depth, -0.08, 0.05)
+      fog.density = CLARITY * submerged.value
+      const [r, g, b] = murkiness(), least = Math.min(r, g, b), toe = least < 0.08 ? least - 6.25 * least * least : 0.04
+      fog.color.setRGB(r - toe, g - toe, b - toe).convertLinearToSRGB()
+    },
+  }
+}
+
 export const squall = { value: 0 }
 
 export function updateSquall(t, dt) {
@@ -206,7 +244,7 @@ export function createSea(hull, deck, light) {
     uWakeBounds: { value: new THREE.Vector4() }, uTrail: { value: Array.from({ length: TRAIL }, () => new THREE.Vector4()) },
   }
   const material = new THREE.ShaderMaterial({
-    uniforms,
+    uniforms, side: THREE.DoubleSide,
     vertexShader: /* glsl */`
       #define N ${WAVES.length}
       uniform vec4 uWave[N];
@@ -252,6 +290,7 @@ export function createSea(hull, deck, light) {
       }`,
     fragmentShader: /* glsl */`
       ${SKY_GLSL}
+      ${MURK_GLSL}
       uniform sampler2D uRipples, uLace, uHalf;
       uniform sampler2D uSheer, uSolid, uDrowned;
       uniform vec3 uHull;
@@ -297,6 +336,19 @@ export function createSea(hull, deck, light) {
         float gust = vnoise(world * 0.045 - wind * uTime * 0.5);
         ripple *= mix(0.55, 1.25, gust) * mix(0.42, 1.0, min(uGale, 1.0));
         vec3 n = normalize(vec3(vSlope.x + ripple.x, 1.0 - vSlope.y * 0.6, vSlope.z + ripple.y));
+        if (!gl_FrontFacing) {
+          float rise = max(dot(-toEye, n), 0.0), escape = 1.0 - 1.777 * (1.0 - rise * rise);
+          vec3 leaving = -toEye * 1.333 + n * (sqrt(max(escape, 0.0)) - 1.333 * rise);
+          vec3 above = skyBase(normalize(vec3(leaving.x, abs(leaving.y) + 0.05, leaving.z))) * vec3(0.62, 0.92, 0.88);
+          vec3 c = mix(murk(reflect(-toEye, -n)) * 1.15, above, smoothstep(0.0, 0.3, escape));
+          float bubbles = texture2D(uLace, world / 2.7).r * 0.6 + texture2D(uLace, world.yx / 1.1 + 0.3).r * 0.4;
+          c = mix(c, murk(vec3(0.0, 1.0, 0.0)) * 1.5, smoothstep(0.45, 0.95, vFold) * smoothstep(0.35, 0.7, bubbles) * 0.75);
+          c = mix(murk(-toEye), c, exp(-pow(far * ${CLARITY}, 2.0)));
+          gl_FragColor = vec4(c, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          return;
+        }
         if (dot(n, toEye) < 0.04) n = normalize(n + toEye * (0.04 - dot(n, toEye)));
 
         float facing = max(dot(n, toEye), 0.0);
@@ -394,13 +446,14 @@ export function createSea(hull, deck, light) {
 }
 
 export function createSky(light) {
-  const uniforms = { uFlash: flash, uPour: squall, uLight: { value: light }, uTime: { value: 0 }, uGale: { value: 1 }, uFair: { value: 0 } }
+  const uniforms = { uFlash: flash, uPour: squall, uLight: { value: light }, uTime: { value: 0 }, uGale: { value: 1 }, uFair: { value: 0 }, uSubmerged: submerged }
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms,
     vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); }`,
     fragmentShader: /* glsl */`
       ${SKY_GLSL}
-      uniform float uTime;
+      ${MURK_GLSL}
+      uniform float uTime, uSubmerged;
       varying vec3 vDir;
       float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * vnoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.1; a *= 0.5; } return s; }
       void main() {
@@ -415,6 +468,7 @@ export function createSky(light) {
         vec3 stormy = c * shade, broken = mix(c, vec3(0.74, 0.77, 0.80) * mix(0.75, 1.12, lit), body * 0.9);
         c = mix(c, mix(stormy, broken, uFair), smoothstep(0.015, 0.2, h));
         c = mix(c, skyBase(d), uPour * 0.7);
+        c = mix(c, murk(d), uSubmerged);
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

@@ -1,11 +1,12 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { createSea, createSky, flash, squall, updateSquall, setForce, weather, waterHeight } from './sea.js'
+import { createMurk, createSea, createSky, flash, seenHeight, squall, submerged, updateSquall, setForce, weather, waterHeight } from './sea.js'
 import { createSpray, createSpindrift, createRain, rainfall } from './weather.js'
 import { createLightning } from './lightning.js'
 import { createHelmView } from './helm.js'
 import { createDeckWater } from './deck.js'
+import { createLens } from './lens.js'
 import { soak } from './wetness.js'
 import { createSound } from './sound.js'
 import { rig, animateRig } from './rigging.js'
@@ -13,6 +14,7 @@ import { Ship } from './ship.js'
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils
 const MIDSHIPS = 6.0
+const LOWEST = 1.1
 const LIGHT = new THREE.Vector3(0.62, 0.42, -0.66).normalize()
 const UP = new THREE.Vector3(0, 1, 0)
 
@@ -28,6 +30,8 @@ const sky = createSky(LIGHT)
 const skyOnly = new THREE.Scene()
 const reflections = new THREE.PMREMGenerator(renderer)
 const ambient = new THREE.HemisphereLight(0xb9c6cf, 0x3b4c50, 1)
+const murk = createMurk()
+scene.fog = murk.fog
 scene.environmentIntensity = 1.55
 scene.add(ambient)
 
@@ -45,6 +49,7 @@ scene.add(sun, sun.target)
 let surroundings
 function light() {
   flash.value.z = 0
+  submerged.value = 0
   sky.update(0)
   skyOnly.add(sky.mesh)
   const next = reflections.fromScene(skyOnly, 0.02, 1, 1000)
@@ -85,7 +90,7 @@ controls.dampingFactor = 0.06
 controls.zoomToCursor = true
 controls.minDistance = 0.8
 controls.maxDistance = 90
-controls.maxPolarAngle = 1.62
+controls.maxPolarAngle = 1.7
 controls.autoRotate = true
 controls.autoRotateSpeed = 0.35
 controls.target.set(0, 5.2, 0)
@@ -113,6 +118,7 @@ function setAboard(on) {
   helm.setActive(on)
   controls.enabled = !on
   under.style.opacity = 0
+  lens?.dry()
   views.forEach(b => b.setAttribute('aria-pressed', (b.value === 'helm') === on))
   resize()
 }
@@ -153,7 +159,8 @@ addEventListener('keydown', e => {
   setPaused(!paused)
 })
 const lightning = createLightning(sound.thunder)
-scene.add(spray.points, rain.lines, ...lightning.objects)
+const lens = createLens()
+scene.add(spray.points, rain.lines, ...lens.meshes, ...lightning.objects)
 
 function resize() {
   const ratio = Math.min(devicePixelRatio, 1.6)
@@ -194,6 +201,27 @@ function splashDown() {
     spray.emit(point, velocity, 2.2, pick(0.16, 0.12))
   }
 }
+let lines
+function halfBreadth(x, y) {
+  const column = Math.round((x + MIDSHIPS) / lines.length * (lines.columns - 1)), row = Math.round((y - lines.bottom) / (lines.top - lines.bottom) * (lines.rows - 1))
+  return column < 0 || column >= lines.columns ? 0 : lines.half[clamp(row, 0, lines.rows - 1) * lines.columns + column]
+}
+function atBowWaterline(back, side) {
+  const upright = boat.matrix.elements[5]
+  let y = 0.4
+  for (let x = 6.4 - back; x > 1.5; x -= 0.12) {
+    for (let pass = 0; pass < 2; pass++) {
+      boat.localToWorld(point.set(x, y, side * halfBreadth(x, y)))
+      y += (waterHeight(point.x, point.z) - point.y) / Math.max(upright, 0.4)
+    }
+    const half = halfBreadth(x, y)
+    if (half < 0.03) continue
+    if (y > lines.sheer[Math.round((x + MIDSHIPS) / lines.length * (lines.columns - 1))] - 0.05) return false
+    boat.localToWorld(point.set(x, y, side * (half + 0.1)))
+    return true
+  }
+  return false
+}
 function throwSpray(dt) {
   const bold = Math.min(weather.gale, 1.5)
   boat.localToWorld(point.set(5.7, 0.35, 0))
@@ -201,13 +229,12 @@ function throwSpray(dt) {
   lastDepth = depth
   const hit = depth > -0.25 && depth < 1.6 ? clamp((rate - 0.5) / 2.2, 0, 1) * Math.min(1, 0.15 + bold) : 0
   slam = Math.max(slam * Math.exp(-dt * 1.6), hit)
-  const amount = (slam ** 1.4 * 5200 + (depth > -0.3 ? 140 * bold : 0)) * dt
+  const amount = (slam ** 1.4 * 9000 + (depth > -0.3 ? 140 * bold : 0)) * dt
   for (let i = 0; i < amount; i++) {
     const side = Math.random() < 0.5 ? -1 : 1, back = Math.random() ** 1.5 * 3.6
-    boat.localToWorld(point.set(5.85 - back, 0, side * (0.10 + back * 0.33)))
-    point.y = Math.max(waterHeight(point.x, point.z), point.y)
+    if (!atBowWaterline(back, side)) continue
     const power = (0.35 + slam) * (0.35 + Math.random() * 0.8)
-    velocity.set(1.6 * power - 1.0, 9.6 * power, side * 4.6 * power).applyAxisAngle(UP, ship.heading)
+    velocity.set(1.2 * power - 1.0, 6.6 * power, side * 7.4 * power).applyAxisAngle(UP, ship.heading)
     spray.emit(point, velocity, 1.3 + 1.6 * slam, pick(0.16, 0.05))
   }
 
@@ -234,7 +261,7 @@ function splashAboard(water, dt) {
   water.lively(9000 * dt, (at, along, across, vigour) => {
     if (Math.random() > vigour) return
     boat.localToWorld(point.set(at.x - MIDSHIPS, at.y, at.z))
-    velocity.set(along * 0.6, 0.8 + 2.2 * vigour * Math.random(), across * 0.6).applyAxisAngle(UP, ship.heading)
+    velocity.set(along * 0.6, 0.3 + 0.9 * vigour * Math.random(), across * 0.8).applyAxisAngle(UP, ship.heading)
     spray.emit(point, velocity, 0.9, 'drop')
   })
 }
@@ -261,9 +288,22 @@ function ride() {
   lift.multiplyScalar(lerp(1, 0.3, smoothstep(distance, 4, 22)))
   const rest = camera.position.clone()
   camera.position.add(lift)
-  camera.position.y = Math.max(camera.position.y, waterHeight(camera.position.x, camera.position.z, 1) + 0.55)
+  camera.position.y = Math.max(camera.position.y, LOWEST)
   camera.updateMatrixWorld()
   return () => { camera.position.copy(rest) }
+}
+
+let swamped = false
+function dive(aboardWater) {
+  const depth = seenHeight(camera.position.x, camera.position.z) - camera.position.y
+  murk.update(depth)
+  spray.points.visible = rain.lines.visible = depth < 0
+  for (const mesh of aboardWater.meshes) mesh.material.visible = depth < 0
+  if (depth > 0 !== swamped && Math.abs(depth) > 0.03) {
+    swamped = depth > 0
+    sound.splash(swamped ? 0.7 : 0.45)
+  }
+  return depth
 }
 
 async function start() {
@@ -273,6 +313,7 @@ async function start() {
     fetch('deck.json').then(r => r.json()),
     new GLTFLoader().loadAsync('../la-vie-en-rose-storm.glb', e => { bar.firstChild.style.width = `${100 * e.loaded / (e.total || 47e6)}%` }),
   ])
+  lines = hull
   model.traverse(o => {
     if (!o.isMesh) return
     animateRig(o)
@@ -290,7 +331,7 @@ async function start() {
   scene.add(sea.mesh)
 
   camera.position.set(23, 6.0, 25).multiplyScalar(Math.max(1, 1.5 / camera.aspect))
-  let t = 20, last = performance.now()
+  let t = 20, last = performance.now(), sunk = -1
   for (let i = 0; i < 600; i++) ship.step(t += 0.02, 0.02)
   soak(60, { rain: rainfall(), wash: 0, warmth: 0 })
   bar.style.opacity = 0
@@ -332,15 +373,21 @@ async function start() {
     if (paused) controls.autoRotate = false
     controls.update()
     controls.autoRotate = turning
-    const listener = aboard ? helm.camera : camera, depth = aboard ? Math.max(helm.update(dt), aboardWater.depthOver(helm.camera.position, model)) : -1
+    const listener = aboard ? helm.camera : camera, depth = aboard ? Math.max(helm.update(dt), aboardWater.depthOver(helm.camera.position, model)) : sunk
     if (!paused) sound.update(t, { ship, slam, pool: aboardWater.flow, camera: listener, aboard, depth })
     if (aboard) {
+      murk.update(-1)
+      for (const mesh of aboardWater.meshes) mesh.material.visible = true
+      spray.points.visible = rain.lines.visible = true
       under.style.opacity = clamp(depth * 5 + 0.3, 0, 0.96)
+      lens.update(paused ? 0 : dt, depth, helm.camera, rain)
       spray.resize(renderer.domElement.height, helm.camera.fov)
       return renderer.render(scene, helm.camera)
     }
     spray.resize(renderer.domElement.height, camera.fov)
     const restore = ride()
+    sunk = dive(aboardWater)
+    lens.update(paused ? 0 : dt, sunk, camera)
     renderer.render(scene, camera)
     restore()
   })

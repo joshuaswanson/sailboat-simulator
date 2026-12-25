@@ -184,7 +184,7 @@ export function createRain(drift, count = 30000) {
     fragmentShader: `varying float vAlpha; uniform float uPour; void main() { gl_FragColor = vec4(vec3(0.72, 0.76, 0.79), vAlpha * (0.30 + 0.12 * uPour)); }`,
   }))
   lines.frustumCulled = false
-  return { lines, update(dt) {
+  return { lines, fall: uniforms.uFall.value, amount: () => uniforms.uAmount.value, update(dt) {
       uniforms.uAmount.value = 0.3 * rainfall() + 0.7 * squall.value
       const fall = uniforms.uFall.value
       fall.x = WIND.x * weather.wind * 0.58 - drift.x
