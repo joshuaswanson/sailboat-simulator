@@ -9,6 +9,7 @@ import { createHelmView } from './helm.js'
 import { createDeckWater } from './deck.js'
 import { createMainsail } from './mainsail.js'
 import { createSounder, immersed } from './beneath.js'
+import { createShark } from './shark.js'
 import { createPad } from './pad.js'
 import { createLens } from './lens.js'
 import { soak } from './wetness.js'
@@ -363,6 +364,7 @@ async function start() {
   model.position.x = -MIDSHIPS
   boat.add(model)
   const main = createMainsail(model)
+  const shark = createShark(renderer, scene)
   const sounder = createSounder(renderer, boat, model)
   const aboardWater = createDeckWater(deck, hull, LIGHT, MIDSHIPS)
   model.add(...aboardWater.meshes)
@@ -418,6 +420,7 @@ async function start() {
     const listener = aboard ? helm.camera : camera, depth = aboard ? Math.max(helm.update(dt, !paused), aboardWater.depthOver(helm.camera.position, model)) : sunk
     if (!paused) sound.update(t, { ship, slam, pool: aboardWater.flow, camera: listener, aboard, depth })
     if (aboard) {
+      shark.hide()
       murk.update(-1)
       immersed.value = depth > 0
       for (const mesh of aboardWater.meshes) mesh.material.visible = true
@@ -431,6 +434,7 @@ async function start() {
     spray.resize(renderer.domElement.height, camera.fov)
     const restore = ride()
     sunk = dive(aboardWater)
+    shark.update(paused ? 0 : dt, sunk, camera)
     lens.update(paused ? 0 : dt, sunk, camera)
     sounder(camera)
     renderer.render(scene, camera)
