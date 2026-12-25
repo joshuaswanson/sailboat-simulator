@@ -1,22 +1,23 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="icon" href="data:,">
 <title>La Vie en Rose</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #6d777c; }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #6d777c; }
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
   canvas { display: block; cursor: grab; touch-action: none; opacity: 0; transition: opacity .8s; }
   canvas.ready { opacity: 1; }
   canvas:active { cursor: grabbing; }
-  #bar { position: fixed; left: 50%; top: 50%; width: 180px; height: 3px; margin-left: -90px; border-radius: 2px; background: #ffffff66; transition: opacity .4s; }
+  #bar { position: fixed; inset: 0; width: 180px; height: 3px; margin: auto; overflow: hidden; border-radius: 2px; background: #ffffff66; transition: opacity .4s; }
   #bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: #e8edef; }
   #under { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(120% 90% at 50% -10%, #2f7f78f2, #0d3f46fa 45%, #041a20 90%); }
-  #storm { position: fixed; left: 50%; bottom: 26px; width: min(460px, 92vw); transform: translateX(-50%); color: #f2f5f6; font: 500 14px system-ui; text-align: center; text-shadow: 0 1px 5px #0008; opacity: 0; transition: opacity .8s; }
+  #storm { position: fixed; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom)); width: min(460px, 92vw); transform: translateX(-50%); color: #f2f5f6; font: 500 14px system-ui; text-align: center; text-shadow: 0 1px 5px #0008; opacity: 0; transition: opacity .8s; }
   canvas.ready ~ #storm { opacity: 1; }
   #storm [role=group] { display: inline-flex; padding: 3px; margin: 0 4px 14px; border-radius: 99px; background: #1c262b80; box-shadow: 0 0 0 1px #ffffff30; }
   #storm button { white-space: nowrap; border: 0; padding: 6px 16px; border-radius: 99px; font: inherit; color: #f2f5f6; background: none; cursor: pointer; transition: background .2s, color .2s; }
-  #storm button:hover { background: #ffffff1f; }
+  @media (hover: hover) { #storm button:hover { background: #ffffff1f; } #sound:hover, #pause:hover { background: #3b474d; } }
   #storm button[aria-pressed=true] { background: #f7f9f9; color: #1c262b; }
   #storm output { display: block; }
   #storm input { max-width: 340px; }
@@ -26,17 +27,35 @@
   #storm input::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #a9d4ea, #7f949c 55%, #232c31); box-shadow: 0 0 0 1px #ffffff40; }
   #storm input::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: #f7f9f9; box-shadow: 0 1px 6px #0009; }
   #storm input::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: #f7f9f9; box-shadow: 0 1px 6px #0009; }
-  #sound, #pause { position: fixed; right: 22px; top: 22px; width: 42px; height: 42px; padding: 9px; border: 0; border-radius: 50%; color: #f2f5f6; background: #1c262b80; box-shadow: 0 0 0 1px #ffffff30; cursor: pointer; opacity: 0; transition: opacity .8s, background .2s; }
-  #pause { right: 74px; }
-  #sound:hover, #pause:hover { background: #3b474d; }
+  #sound, #pause { position: fixed; right: calc(22px + env(safe-area-inset-right)); top: calc(22px + env(safe-area-inset-top)); width: 42px; height: 42px; padding: 9px; border: 0; border-radius: 50%; color: #f2f5f6; background: #1c262b80; box-shadow: 0 0 0 1px #ffffff30; cursor: pointer; opacity: 0; transition: opacity .8s, background .2s; }
+  #pause { right: calc(74px + env(safe-area-inset-right)); }
   #sound svg, #pause svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   canvas.ready ~ #sound, canvas.ready ~ #pause { opacity: 1; }
   #pause[aria-pressed=true] .bars, #pause:not([aria-pressed=true]) .play, #sound[aria-pressed=true] .waves, #sound:not([aria-pressed=true]) .cross { display: none; }
+  #storm button, #storm input, #sound, #pause { touch-action: manipulation; }
+  #storm input { touch-action: none; }
+  .touch .keys, body:not(.touch) .pad { display: none; }
+  .touch #storm button { padding: 11px 18px; }
+  .touch #storm [role=group] { margin-bottom: 12px; }
+  .touch #storm input { height: 40px; margin-top: 0; }
+  .touch #storm input::-webkit-slider-thumb { width: 28px; height: 28px; margin-top: -12px; }
+  .touch #storm input::-moz-range-thumb { width: 28px; height: 28px; }
+  #pad { position: fixed; left: calc(24px + env(safe-area-inset-left)); bottom: calc(224px + env(safe-area-inset-bottom)); width: 136px; height: 136px; border-radius: 50%; color: #f2f5f6; background: #1c262b66; box-shadow: 0 0 0 1px #ffffff40; touch-action: none; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s; }
+  .touch.steering canvas.ready ~ #pad { opacity: 1; visibility: visible; }
+  #pad svg { position: absolute; inset: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .7; }
+  #pad i { position: absolute; left: 38px; top: 38px; width: 60px; height: 60px; border-radius: 50%; background: #f7f9f9; box-shadow: 0 2px 10px #0008; transition: transform .16s ease-out; }
+  #pad.held i { transition: none; }
+  @media (orientation: landscape) and (max-height: 520px) {
+    #storm { bottom: calc(10px + env(safe-area-inset-bottom)); transition: opacity .8s, left .3s; }
+    #pad { bottom: calc(22px + env(safe-area-inset-bottom)); }
+    .touch.steering #storm { width: min(460px, 100vw - 190px); left: max(50%, calc(176px + env(safe-area-inset-left) + min(460px, 100vw - 190px) / 2)); }
+  }
   #error { position: fixed; inset: 0; display: grid; place-items: center; font: 16px system-ui; color: #f2f5f6; }
   #error:empty { display: none; }
 </style>
 <div id="under"></div>
-<div id="storm"><div role="group" aria-label="Steering" id="steering"><button value="auto">Autopilot</button><button value="keys">WASD</button></div><div role="group" aria-label="View" id="view"><button value="helm">1st person</button><button value="outside">3rd person</button></div><output></output><input type="range" min="1" max="12" step="0.05" value="1" aria-label="Wind force"></div>
+<div id="storm"><div role="group" aria-label="Steering" id="steering"><button value="auto">Autopilot</button><button value="keys"><span class="keys">WASD</span><span class="pad">Steer</span></button></div><div role="group" aria-label="View" id="view"><button value="helm">1st person</button><button value="outside">3rd person</button></div><output></output><input type="range" min="1" max="12" step="0.05" value="1" aria-label="Wind force"></div>
+<div id="pad" aria-label="Steer"><svg viewBox="0 0 136 136"><path d="m62 16 6-6 6 6M62 120l6 6 6-6M16 62l-6 6 6 6M120 62l6 6-6 6"/></svg><i></i></div>
 <button id="pause" aria-pressed="false" aria-label="Pause"><svg viewBox="0 0 24 24"><path class="bars" d="M8.5 6v12M15.5 6v12" stroke-width="3.4"/><path class="play" d="M8 5.5v13L18.5 12z" fill="currentColor"/></svg></button>
 <button id="sound" aria-pressed="true" aria-label="Turn sound on"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path class="waves" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.3a8 8 0 0 1 0 11.4"/><path class="cross" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
 <div id="bar"><i></i></div>

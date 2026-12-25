@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createField } from './field.js'
 import { BREAKER_GLSL, breaker, breakerAt } from './breaker.js'
 
 export const WIND = new THREE.Vector2(-0.64, 0.77).normalize()
@@ -223,21 +224,14 @@ function ringGrid(rings, spokes, outer) {
 export const washed = { uSwell: { value: null }, uSwellAt: { value: new THREE.Vector4() }, uDrowned: { value: null } }
 
 function decks(deck) {
-  const t = new THREE.DataTexture(Float32Array.from({ length: deck.top.length * 2 }, (_, i) => (i % 2 && deck.hooded[i >> 1] ? deck.below : deck.top)[i >> 1] / 1000), deck.columns, deck.rows, THREE.RGFormat, THREE.FloatType)
-  t.minFilter = t.magFilter = THREE.LinearFilter
-  t.needsUpdate = true
-  return t
+  return createField(Float32Array.from({ length: deck.top.length * 2 }, (_, i) => (i % 2 && deck.hooded[i >> 1] ? deck.below : deck.top)[i >> 1] / 1000), deck.columns, deck.rows, THREE.RGFormat)
 }
 
 export const lace = { value: foamLace() }
 
 export function createSea(hull, deck, light) {
-  const half = new THREE.DataTexture(Float32Array.from(hull.half), hull.columns, hull.rows, THREE.RedFormat, THREE.FloatType)
-  half.minFilter = half.magFilter = THREE.LinearFilter
-  half.needsUpdate = true
-  const sheer = new THREE.DataTexture(Float32Array.from(hull.sheer), hull.columns, 1, THREE.RedFormat, THREE.FloatType)
-  sheer.minFilter = sheer.magFilter = THREE.LinearFilter
-  sheer.needsUpdate = true
+  const half = createField(Float32Array.from(hull.half), hull.columns, hull.rows, THREE.RedFormat)
+  const sheer = createField(Float32Array.from(hull.sheer), hull.columns, 1, THREE.RedFormat)
   const uniforms = {
     ...washed, uSolid: { value: decks(deck) }, uSolidSpan: { value: new THREE.Vector4(deck.start - deck.cell / 2, -deck.cell * deck.rows / 2, 1 / (deck.cell * deck.columns), 1 / (deck.cell * deck.rows)) },
     uFlash: flash, uPour: squall, uTime: { value: 0 }, uGale: { value: 1 }, uFair: { value: 0 }, uSteepness: { value: 0.82 }, uHurricane: weather.uniforms.uHurricane, uLight: { value: light }, uRipples: { value: rippleSlopes() }, uLace: lace, uHalf: { value: half },

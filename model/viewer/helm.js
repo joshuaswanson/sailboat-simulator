@@ -4,11 +4,16 @@ import { waterHeight } from './sea.js'
 const { clamp, lerp, smoothstep } = THREE.MathUtils
 const EYE = new THREE.Vector3(-4.02, 2.20, 0.30)
 const FIELD = 74
+const NARROWEST = 54
+const WIDEST = 96
 const STEADYING = 0.4
 const NECK = { stiffness: 70, damping: 9, reach: 0.13 }
 const SECONDS_TO_SWITCH = 2.5
 const ROUND_THE_SHEET = 0.32
 const LOOK_AHEAD = -0.24
+
+const RADIANS = Math.PI / 180
+const fieldFor = aspect => clamp(2 * Math.atan(Math.tan(NARROWEST * RADIANS / 2) / aspect) / RADIANS, FIELD, WIDEST)
 
 export function createHelmView(canvas, ship) {
   const camera = new THREE.PerspectiveCamera(FIELD, 1, 0.04, 4000)
@@ -34,6 +39,18 @@ export function createHelmView(canvas, ship) {
 
   let active = false, yaw = 0, pitch = LOOK_AHEAD, shownYaw = 0, shownPitch = LOOK_AHEAD
 
+  let zoom = 1
+  function setZoom(wanted) {
+    const field = fieldFor(camera.aspect)
+    zoom = clamp(wanted, 22 / field, Math.max(85, field) / field)
+    camera.fov = field * zoom
+    camera.updateProjectionMatrix()
+  }
+  const spread = () => {
+    const [a, b] = drags.values()
+    return Math.hypot(a[0] - b[0], a[1] - b[1])
+  }
+
   canvas.addEventListener('pointerdown', e => {
     if (!active) return
     canvas.setPointerCapture(e.pointerId)
@@ -45,14 +62,15 @@ export function createHelmView(canvas, ship) {
     const perPixel = camera.fov * Math.PI / 180 / innerHeight / drags.size
     yaw += (e.clientX - from[0]) * perPixel
     pitch = clamp(pitch + (e.clientY - from[1]) * perPixel, -1.35, 1.35)
+    const apart = drags.size === 2 && spread()
     drags.set(e.pointerId, [e.clientX, e.clientY])
+    if (apart) setZoom(zoom * apart / Math.max(spread(), 1))
   })
   for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, e => drags.delete(e.pointerId))
   canvas.addEventListener('wheel', e => {
     if (!active) return
     e.preventDefault()
-    camera.fov = clamp(camera.fov * Math.exp(clamp(e.deltaY, -60, 60) * 0.0025), 22, 85)
-    camera.updateProjectionMatrix()
+    setZoom(zoom * Math.exp(clamp(e.deltaY, -60, 60) * 0.0025))
   }, { passive: false })
 
   return {
@@ -67,8 +85,11 @@ export function createHelmView(canvas, ship) {
       headSpeed.set(0, 0, 0)
       yaw = shownYaw = 0
       pitch = shownPitch = LOOK_AHEAD
-      camera.fov = FIELD
-      camera.updateProjectionMatrix()
+      setZoom(1)
+    },
+    frame(aspect) {
+      camera.aspect = aspect
+      setZoom(zoom)
     },
     update(dt, moving) {
       const ease = 1 - Math.exp(-18 * dt)

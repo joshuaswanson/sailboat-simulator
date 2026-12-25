@@ -7,6 +7,7 @@ import { createSpray, createSpindrift, createRain, rainfall } from './weather.js
 import { createLightning } from './lightning.js'
 import { createHelmView } from './helm.js'
 import { createDeckWater } from './deck.js'
+import { createPad } from './pad.js'
 import { createLens } from './lens.js'
 import { soak } from './wetness.js'
 import { createSound } from './sound.js'
@@ -98,11 +99,14 @@ controls.target.set(0, 5.2, 0)
 
 const HELM = { KeyA: 1, ArrowLeft: 1, KeyD: -1, ArrowRight: -1 }, THROTTLE = { KeyW: 1, ArrowUp: 1, KeyS: -1, ArrowDown: -1 }
 const held = new Set(), steering = document.querySelectorAll('#steering button'), views = document.querySelectorAll('#view button')
+const pad = createPad(document.getElementById('pad'))
 const ship = new Ship(), boat = ship.group
 let chasing = false, steered = false, auto = true
 function setAuto(on) {
   auto = on
   steering.forEach(b => b.setAttribute('aria-pressed', (b.value === 'auto') === on))
+  document.body.classList.toggle('steering', !on)
+  pad.release()
   if (on) return ship.holdCourse()
   if (!steered) chasing = true
   steered = true
@@ -138,7 +142,7 @@ controls.addEventListener('start', () => {
   controls.autoRotate = false
   chasing = false
 })
-const pressed = keys => clamp([...held].reduce((sum, code) => sum + (keys[code] ?? 0), 0), -1, 1)
+const pressed = (keys, push) => clamp([...held].reduce((sum, code) => sum + (keys[code] ?? 0), push), -1, 1)
 
 scene.add(boat)
 const spray = createSpray(ship.velocity)
@@ -163,14 +167,30 @@ const lightning = createLightning(sound.thunder)
 const lens = createLens()
 scene.add(spray.points, rain.lines, ...lens.meshes, ...lightning.objects)
 
+const touchFirst = matchMedia('(pointer: coarse)').matches
+document.body.classList.toggle('touch', touchFirst)
+addEventListener('pointerdown', e => { if (e.pointerType === 'touch') document.body.classList.add('touch') }, true)
+
+let sharpness = 1.6
 function resize() {
-  const ratio = Math.min(devicePixelRatio, 1.6)
-  renderer.setPixelRatio(ratio)
+  renderer.setPixelRatio(Math.min(devicePixelRatio, sharpness))
   renderer.setSize(innerWidth, innerHeight)
-  for (const view of [camera, helm.camera]) {
-    view.aspect = innerWidth / innerHeight
-    view.updateProjectionMatrix()
+  camera.aspect = innerWidth / innerHeight
+  camera.updateProjectionMatrix()
+  helm.frame(camera.aspect)
+}
+
+const SLOWEST_FRAME = 1 / 32, FRAMES_JUDGED = 60
+let judged = 0, spent = 0
+function keepUp(seconds) {
+  if (!touchFirst || sharpness <= 1 || seconds > 0.25) return
+  spent += seconds
+  if (++judged < FRAMES_JUDGED) return
+  if (spent / judged > SLOWEST_FRAME) {
+    sharpness = Math.max(1, sharpness - 0.2)
+    resize()
   }
+  judged = spent = 0
 }
 addEventListener('resize', resize)
 setAboard(false)
@@ -344,7 +364,7 @@ async function start() {
   const sea = createSea(hull, deck, LIGHT)
   scene.add(sea.mesh)
 
-  camera.position.set(23, 6.0, 25).multiplyScalar(Math.max(1, 1.5 / camera.aspect))
+  camera.position.set(23, 6.0, 25).multiplyScalar(Math.max(1, 0.75 / camera.aspect))
   let t = 20, last = performance.now(), sunk = -1
   for (let i = 0; i < 600; i++) ship.step(t += 0.02, 0.02)
   soak(60, { rain: rainfall(), wash: 0, warmth: 0 })
@@ -354,7 +374,7 @@ async function start() {
     t += dt
     changeWeather(t, dt)
     lightning.update(dt, aboard ? helm.camera : camera)
-    ship.step(t, dt, auto ? ship.autopilot() : pressed(HELM), auto ? 1 : pressed(THROTTLE))
+    ship.step(t, dt, auto ? ship.autopilot() : pressed(HELM, -pad.push.x), auto ? 1 : pressed(THROTTLE, pad.push.y))
     rig.uSailTime.value += dt * lerp(0.6, 1, Math.min(weather.gale, 1))
     rig.uSide.value = ship.side
     rig.uEase.value = ship.ease
@@ -381,6 +401,7 @@ async function start() {
   }
   renderer.setAnimationLoop(now => {
     const dt = Math.min((now - last) / 1000, 0.05)
+    keepUp((now - last) / 1000)
     last = now
     if (!paused) advance(dt)
     const turning = controls.autoRotate

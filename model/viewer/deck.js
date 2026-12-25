@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createField, updateField } from './field.js'
 import { ACROSS, DROP, DeckFlow, HullWash, SPREAD, SeaAlongside } from './flow.js'
 import { SKY_GLSL, UPRIGHT, flash, lace, squall, weather, washed } from './sea.js'
 
@@ -6,12 +7,7 @@ const { clamp } = THREE.MathUtils
 const FALL = 0.12
 const WET = 0.002
 
-function floats(columns, rows, filter = THREE.LinearFilter) {
-  const t = new THREE.DataTexture(new Float32Array(columns * rows * 4), columns, rows, THREE.RGBAFormat, THREE.FloatType)
-  t.minFilter = t.magFilter = filter
-  t.needsUpdate = true
-  return t
-}
+const floats = (columns, rows) => createField(new Float32Array(columns * rows * 4), columns, rows, THREE.RGBAFormat)
 
 class Layer {
   constructor(flow, cellOf, solid, drowned = null, rail = null) {
@@ -52,7 +48,7 @@ class Layer {
 
   update(sea, dt) {
     const { flow, cellOf, solid, neighbours, drowned } = this, { smoothstep } = THREE.MathUtils, ease = 1 - Math.exp(-9 * dt), swiftly = 1 - Math.exp(-25 * dt), { bed, head, froth, u, v, open, level } = flow
-    const surface = this.surface.image.data, motion = this.motion.image.data
+    const surface = this.surface.values, motion = this.motion.values
     const seaCovers = (g, open) => smoothstep(open - this.rail[g % flow.columns], 0.03, 0.13) * (flow.inside[g] ? smoothstep(open - bed[g], 0.03, 0.13) : 1)
     const drown = (g, height, deep) => {
       const open = sea.at(flow.x[g], flow.z[g]), settled = this.exposed[g] * smoothstep(open - this.rail[g % flow.columns], 0, 0.1) * smoothstep(deep, 0.45, 0.9) * (1 - smoothstep(Math.abs(open - height), 0.12, 0.38))
@@ -110,7 +106,8 @@ class Layer {
       surface[g * 4] = height / near.length
       motion[g * 4 + 3] = under / near.length
     }
-    this.surface.needsUpdate = this.motion.needsUpdate = true
+    updateField(this.surface)
+    updateField(this.motion)
   }
 
   geometry() {
@@ -158,7 +155,8 @@ export function lookBeneath(renderer) {
 
 function waterMaterial(layer, light, time) {
   const { start, cell, columns, rows, inside } = layer.flow, aboard = floats(columns, rows)
-  inside.forEach((held, g) => { aboard.image.data[g * 4] = held })
+  inside.forEach((held, g) => { aboard.values[g * 4] = held })
+  updateField(aboard)
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: {
@@ -389,8 +387,7 @@ export function createDeckWater(deck, hull, light, midships) {
   })
   onDeck.uDeck.value = upper.surface
   onDeck.uDeckGrid.value.set(deck.start - deck.cell / 2, -half - deck.cell / 2, 1 / (deck.cell * deck.columns), 1 / (deck.cell * deck.rows))
-  const swell = new THREE.DataTexture(wash.height, ACROSS, ACROSS, THREE.RedFormat, THREE.FloatType)
-  swell.minFilter = swell.magFilter = THREE.LinearFilter
+  const swell = createField(wash.height, ACROSS, ACROSS, THREE.RedFormat)
   washed.uSwell.value = swell
   washed.uDrowned.value = upper.motion
 
@@ -411,8 +408,7 @@ export function createDeckWater(deck, hull, light, midships) {
       lower.update(sea, dt)
       falls.update()
       for (const mesh of meshes) mesh.visible = up.y >= UPRIGHT
-      swell.image.data = wash.height
-      swell.needsUpdate = true
+      updateField(swell, wash.height)
       washed.uSwellAt.value.set(wash.corner.x - SPREAD / 2, wash.corner.y - SPREAD / 2, 1 / (ACROSS * SPREAD), SPREAD)
     },
     depthOver(eye, model) {
