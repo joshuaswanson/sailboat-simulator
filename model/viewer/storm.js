@@ -322,7 +322,7 @@ async function start() {
   const [hull, deck, { scene: model }] = await Promise.all([
     fetch('hull.json').then(r => r.json()),
     fetch('deck.json').then(r => r.json()),
-    new GLTFLoader().loadAsync('../la-vie-en-rose-storm.glb', e => { bar.firstChild.style.width = `${100 * e.loaded / (e.total || 47e6)}%` }),
+    new GLTFLoader().loadAsync('la-vie-en-rose-storm.glb', e => { bar.firstChild.style.width = `${100 * e.loaded / (e.total || 47e6)}%` }),
   ])
   lines = hull
   model.traverse(o => {

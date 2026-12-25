@@ -1,4 +1,4 @@
-"""Writes la-vie-en-rose-storm.glb (reefed jib and mizzen set, main stowed) and viewer/hull.json. Run: blender -b la-vie-en-rose.blend --python export_storm.py"""
+"""Writes viewer/la-vie-en-rose-storm.glb (reefed jib and mizzen set, main stowed) and viewer/hull.json. Run: blender -b la-vie-en-rose.blend --python export_storm.py"""
 import json
 import sys
 from pathlib import Path
@@ -56,7 +56,7 @@ for (part, material), obs in groups.items():
             bpy.ops.object.join()
     obs[0].name = obs[0].data.name = f"{part} {material}"
 bpy.ops.object.select_all(action="DESELECT")
-bpy.ops.export_scene.gltf(filepath=str(HERE / "la-vie-en-rose-storm.glb"), export_format="GLB", export_yup=True, export_cameras=False)
+bpy.ops.export_scene.gltf(filepath=str(HERE / "viewer" / "la-vie-en-rose-storm.glb"), export_format="GLB", export_yup=True, export_cameras=False)
 
 up = np.load(HERE / "hull.npz")["up"]
 xs, zs = np.linspace(0, up[-1, 0, 0], 96), np.linspace(-0.9, 1.7, 40)
