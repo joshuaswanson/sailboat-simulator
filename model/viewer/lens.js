@@ -4,8 +4,8 @@ import { beneath, lookBeneath } from './deck.js'
 const DRYING = 5.5
 const DROPS = 64
 const RUNNERS = 4
-const HITS = 48
-const HITS_PER_SECOND = 20
+const HITS = 900
+const HITS_PER_SECOND = 400
 
 const NOISE = /* glsl */`
   float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -144,7 +144,8 @@ export function createLens() {
   const falling = new THREE.Vector3(), turn = new THREE.Quaternion()
   function rainOn(dt, camera, fall, amount) {
     falling.copy(fall).applyQuaternion(turn.copy(camera.quaternion).invert())
-    due = Math.min(due + dt * amount * HITS_PER_SECOND * THREE.MathUtils.clamp(falling.z / 7, 0.06, 1), 3)
+    const facing = Math.max(falling.z / falling.length(), 0.18)
+    due = Math.min(due + dt * amount * HITS_PER_SECOND * facing ** 4 * Math.min(falling.length() / 16, 1.3), 40)
     const tall = Math.tan(camera.fov * Math.PI / 360)
     for (; due >= 1; due--) {
       const x = Math.random(), y = Math.random()
