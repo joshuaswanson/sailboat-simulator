@@ -11,7 +11,7 @@ import { createMainsail } from './mainsail.js'
 import { createSounder, immersed } from './beneath.js'
 import { createShark } from './shark.js'
 import { createDolphins } from './dolphins.js'
-import { hoist, onSetSail } from './title.js'
+import { fill, onSetSail } from './title.js'
 import { createPad } from './pad.js'
 import { createWaterline } from './waterline.js'
 import { createLens } from './lens.js'
@@ -385,7 +385,7 @@ async function start() {
   const [hull, deck, { scene: model }] = await Promise.all([
     fetch('hull.json').then(r => r.json()),
     fetch('deck.json').then(r => r.json()),
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('la-vie-en-rose-storm.glb', e => { hoist(0.95 * e.loaded / UNZIPPED_MODEL_BYTES) }),
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('la-vie-en-rose-storm.glb', e => { fill(0.95 * e.loaded / UNZIPPED_MODEL_BYTES) }),
   ])
   lines = hull
   model.traverse(o => {
