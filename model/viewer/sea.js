@@ -68,7 +68,7 @@ export function waterHeight(x, z, shortest = 5) {
   return y + breakerAt(x, z)
 }
 
-export function seenHeight(x, z) {
+export function seenHeight(x, z, secondsAhead = 0) {
   const { smoothstep } = THREE.MathUtils
   let px = x, pz = z, y = 0
   for (let pass = 0; pass < 4; pass++) {
@@ -76,7 +76,7 @@ export function seenHeight(x, z) {
     let dx = 0, dz = 0
     y = 0
     for (const w of WAVES) {
-      const a = w.amplitude * smoothstep(w.length / spacing, 2, 5), p = w.k * (w.x * px + w.z * pz) + w.phase, s = Math.sin(p) * a * weather.steepness
+      const a = w.amplitude * smoothstep(w.length / spacing, 2, 5), p = w.k * (w.x * px + w.z * pz) + w.phase - Math.sqrt(G * w.k) * secondsAhead, s = Math.sin(p) * a * weather.steepness
       dx -= w.x * s
       dz -= w.z * s
       y += Math.cos(p) * a

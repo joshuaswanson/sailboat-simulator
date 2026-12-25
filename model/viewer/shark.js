@@ -1,10 +1,11 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { seenHeight, weather } from './sea.js'
+import { origin, seenHeight, weather } from './sea.js'
 
 const { clamp, randFloat } = THREE.MathUtils
 const LENGTH = 4.8, SPEED = 2.4, TURN = 0.05
+const BODY_DEPTH = 1.8, FORESIGHT = 6, STEEPEST_DIVE = 0.8, UNHURRIED = 0.7, DEEPEST_ENTRY = 1.5
 const HULL_REACH = 9, NEAREST = 9
 const SECONDS_IN_SIGHT = 14, SECONDS_BETWEEN_DIVES = 1.5
 const ROUGH_ENOUGH_TO_DIVE = 6.5
@@ -43,6 +44,7 @@ async function hatch(renderer, scene, camera) {
     for (const map of [o.material.map, o.material.normalMap, o.material.roughnessMap]) if (map) renderer.initTexture(map)
   })
   await renderer.compileAsync(shark, camera, scene)
+  shark.rotation.order = 'YZX'
   shark.visible = false
   scene.add(shark)
   return { shark, mixer }
@@ -50,7 +52,14 @@ async function hatch(renderer, scene, camera) {
 
 export function createShark(renderer, scene) {
   const forward = new THREE.Vector3(), across = new THREE.Vector3()
-  let swimmer, hatching = false, seenFor = Infinity, sinceSeen = Infinity, dry = Infinity, heading = 0, bend = 0
+  let swimmer, hatching = false, seenFor = Infinity, sinceSeen = Infinity, dry = Infinity, heading = 0, bend = 0, climb = 0
+  const waters = new THREE.Vector2()
+
+  function lowestSurfaceAhead({ x, z }) {
+    let lowest = Infinity
+    for (let s = 0; s <= FORESIGHT; s += 0.5) lowest = Math.min(lowest, seenHeight(x + Math.cos(heading) * SPEED * s, z - Math.sin(heading) * SPEED * s, s))
+    return lowest
+  }
 
   function appear(camera) {
     camera.getWorldDirection(forward)
@@ -63,6 +72,9 @@ export function createShark(renderer, scene) {
     shark.position.y -= randFloat(0.3, 1.8)
     heading = Math.atan2(across.z, -across.x) + side * randFloat(-0.2, 0.5)
     bend = randFloat(-TURN, TURN)
+    shark.position.y -= clamp(shark.position.y - lowestSurfaceAhead(shark.position) + BODY_DEPTH, 0, DEEPEST_ENTRY)
+    climb = 0
+    waters.copy(origin)
     seenFor = sinceSeen = 0
   }
 
@@ -84,11 +96,13 @@ export function createShark(renderer, scene) {
       if (seenFor > SECONDS_IN_SIGHT) return
       mixer.update(dt)
       heading += bend * dt
-      shark.position.x += Math.cos(heading) * SPEED * dt
-      shark.position.z -= Math.sin(heading) * SPEED * dt
-      const highest = seenHeight(shark.position.x, shark.position.z) - 1.8
-      shark.position.y += clamp(highest - shark.position.y, -2 * dt, 0)
-      shark.rotation.set(-bend * 3, heading, 0)
+      shark.position.x += Math.cos(heading) * SPEED * dt + waters.x - origin.x
+      shark.position.z -= Math.sin(heading) * SPEED * dt + origin.y - waters.y
+      waters.copy(origin)
+      const wanted = clamp((lowestSurfaceAhead(shark.position) - BODY_DEPTH - shark.position.y) * 0.4, -STEEPEST_DIVE, 0)
+      climb += (wanted - climb) * (1 - Math.exp(-UNHURRIED * dt))
+      shark.position.y += climb * dt
+      shark.rotation.set(-bend * 3, heading, Math.atan2(climb, SPEED))
     },
   }
 }
