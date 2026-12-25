@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { origin, seenHeight, weather } from './sea.js'
+import { lace, origin, seenHeight, weather } from './sea.js'
 
 const { clamp, randFloat, damp } = THREE.MathUtils
 const POD = 5, LENGTH = 3.4, NOSE = 1.4, SPEED = 5, GRAVITY = 9.81
@@ -55,7 +55,57 @@ async function gather(renderer, scene, camera) {
   return pod
 }
 
-export function createDolphins(renderer, scene, ship, splash) {
+const PATCHES = 16, FOAM_LASTS = 6
+function createFoam(scene) {
+  const square = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
+  const patches = Array.from({ length: PATCHES }, () => {
+    const uniforms = { uLace: lace, uAge: { value: 0 }, uSeed: { value: Math.random() } }
+    const mesh = new THREE.Mesh(square, new THREE.ShaderMaterial({
+      uniforms, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+      vertexShader: 'varying vec2 vAt; void main() { vAt = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: /* glsl */`
+        uniform sampler2D uLace;
+        uniform float uAge, uSeed;
+        varying vec2 vAt;
+        void main() {
+          float r = length(vAt), lace = texture2D(uLace, vAt * 0.21 + uSeed).r * 0.6 + texture2D(uLace, vAt.yx * 0.47 + uSeed * 3.0).r * 0.5;
+          float cover = (1.0 - smoothstep(0.25, 1.0, r + 0.5 * (0.45 - lace))) * (1.0 - uAge);
+          float alpha = smoothstep(0.62 - 0.55 * cover, 0.95 - 0.55 * cover, lace) * smoothstep(0.0, 0.25, cover) * 0.85;
+          if (alpha < 0.004) discard;
+          gl_FragColor = vec4(vec3(0.86, 0.90, 0.91), alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }))
+    mesh.visible = false
+    mesh.renderOrder = 1
+    scene.add(mesh)
+    return { mesh, uniforms, x: 0, z: 0, size: 1, age: 1 }
+  })
+  let next = 0
+  return {
+    leave(x, z, size) {
+      Object.assign(patches[next], { x, z, size, age: 0 })
+      next = (next + 1) % PATCHES
+    },
+    update(dt) {
+      for (const p of patches) {
+        p.age = Math.min(p.age + dt / FOAM_LASTS, 1)
+        p.mesh.visible = p.age < 1
+        if (!p.mesh.visible) continue
+        const x = p.x - origin.x, z = p.z - origin.y, spread = p.size * (0.45 + 0.55 * Math.sqrt(p.age))
+        const slopeX = (seenHeight(x + 1, z) - seenHeight(x - 1, z)) / 2, slopeZ = (seenHeight(x, z + 1) - seenHeight(x, z - 1)) / 2
+        p.mesh.position.set(x, seenHeight(x, z) + 0.04, z)
+        p.mesh.rotation.set(Math.atan(slopeZ), 0, -Math.atan(slopeX))
+        p.mesh.scale.set(spread, 1, spread)
+        p.uniforms.uAge.value = p.age
+      }
+    },
+  }
+}
+
+export function createDolphins(renderer, scene, ship, splash, sound) {
+  const foam = createFoam(scene)
   const lead = new THREE.Vector2(), point = new THREE.Vector3()
   let pod, gathering = false, wait = randFloat(...VISITS.first), visiting = false, leaving = false, visit = 0, heading = 0, abeam = 0, sinceLeap = 0
 
@@ -101,14 +151,23 @@ export function createDolphins(renderer, scene, ship, splash) {
       d.rise = damp(d.rise, wanted, d.leaping ? 6 : 2.4, dt)
     }
     d.y += d.rise * dt
+    const ahead = NOSE * Math.cos(d.pitch) * (1 - 0.45 * d.bend.uArch.value), nose = d.y + NOSE * Math.sin(d.pitch) - surface, tail = d.y - NOSE * Math.sin(d.pitch) - surface
     if (d.airborne && !wasAirborne) {
       d.dived = false
-      splash(point.set(x + 0.4 * c, surface, z - 0.4 * s), heading, 0.45)
+      splash(point.set(x, surface, z), heading, 0.5)
+      sound(0.02)
+      foam.leave(x + origin.x, z + origin.y, 1.5)
     }
-    const nose = NOSE * Math.cos(d.pitch)
-    if (d.airborne && !d.dived && d.rise < 0 && d.y + NOSE * Math.sin(d.pitch) < surface) {
+    if (d.airborne && !d.dived && d.rise < 0 && nose < 0) {
+      const power = clamp(-d.rise / 4, 0.7, 1.3)
       d.dived = true
-      splash(point.set(x + nose * c, surface, z - nose * s), heading, clamp(-d.rise / 5, 0.5, 1.1))
+      splash(point.set(x + ahead * c, surface, z - ahead * s), heading, power)
+      sound(0.05 * power)
+      foam.leave(x + ahead * c + origin.x, z - ahead * s + origin.y, 2.4 * power)
+    }
+    if (nose * tail < 0) {
+      const along = ahead * (nose + tail) / (tail - nose)
+      splash(point.set(x + along * c, surface, z - along * s), heading, 5 * Math.abs(d.rise) / 4 * dt)
     }
     d.pitch = damp(d.pitch, Math.atan2(d.rise, SPEED), d.airborne || d.leaping ? 14 : 5, dt)
     d.bend.uBeat.value = damp(d.bend.uBeat.value, d.airborne ? 0 : 1, 9, dt)
@@ -123,6 +182,7 @@ export function createDolphins(renderer, scene, ship, splash) {
     summon() { wait = 0 },
     get pod() { return visiting ? pod : [] },
     update(dt, camera) {
+      foam.update(dt)
       const calm = weather.force < CALM_ENOUGH
       if (!visiting) {
         if (!calm) return

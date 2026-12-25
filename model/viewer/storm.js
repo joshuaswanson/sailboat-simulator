@@ -236,12 +236,11 @@ function pelt(dt) {
 }
 
 function splashOf(at, heading, power) {
-  sound.splash(0.05 * power)
   const c = Math.cos(heading), s = Math.sin(heading)
-  for (let i = 0; i < 260 * power; i++) {
-    const turn = Math.random() * 2 * Math.PI, out = Math.random() * 1.5 * power, forward = 1.8 * Math.random()
-    velocity.set(Math.cos(turn) * out + forward * c - ship.velocity.x, (1 + 3.2 * Math.random()) * power, Math.sin(turn) * out - forward * s - ship.velocity.y)
-    spray.emit(at, velocity, 0.5, pick(0.4, 0.03))
+  for (let i = 0; i < 300 * power; i++) {
+    const turn = Math.random() * 2 * Math.PI, out = (0.3 + 1.9 * Math.random()) * Math.sqrt(power), forward = 1.2 * Math.random(), r = Math.random()
+    velocity.set(Math.cos(turn) * out + forward * c - ship.velocity.x, (0.8 + 4.2 * Math.random() ** 1.4) * Math.sqrt(power), Math.sin(turn) * out - forward * s - ship.velocity.y)
+    spray.emit(at, velocity, 0.6, r < 0.55 ? 'burst' : r < 0.62 ? 'mist' : 'drop')
   }
 }
 
@@ -401,7 +400,7 @@ async function start() {
   boat.add(model)
   const main = createMainsail(model)
   const shark = createShark(renderer, scene)
-  const dolphins = createDolphins(renderer, scene, ship, splashOf)
+  const dolphins = createDolphins(renderer, scene, ship, splashOf, sound.splash)
   const sounder = createSounder(renderer, boat, model)
   const aboardWater = createDeckWater(deck, hull, LIGHT, MIDSHIPS)
   model.add(...aboardWater.meshes)

@@ -36,6 +36,7 @@ function tornWater() {
 const KINDS = {
   drop: { id: 0, size: () => 0.008 + 0.020 * Math.random() ** 2, life: () => 0.6 + Math.random() * 1.1, drag: 0.35, gravity: 9.81, growth: 0 },
   sheet: { id: 1, size: () => 0.09 + 0.24 * Math.random() ** 1.5, life: () => 0.35 + Math.random() * 0.55, drag: 0.6, gravity: 9.81, growth: 1.5 },
+  burst: { id: 1.25, size: () => 0.12 + 0.34 * Math.random() ** 1.5, life: () => 0.6 + Math.random() * 0.8, drag: 0.5, gravity: 9.81, growth: 1.3 },
   mist: { id: 2, size: () => 0.5 + 0.8 * Math.random(), life: () => 0.8 + Math.random() * 1.1, drag: 1.3, gravity: 3.5, growth: 2.2 },
 }
 
@@ -99,6 +100,10 @@ export function createSpray(drift, capacity = 22000) {
             float body = torn.r * 0.62 + fine.r * 0.48 + (1.0 - ragged) * 0.34 - age * 0.62;
             alpha = smoothstep(0.50, 0.78, body) * (1.0 - smoothstep(0.45, 1.0, r)) * 0.62;
             water = mix(vec3(0.36, 0.42, 0.43), vec3(0.62, 0.65, 0.655), smoothstep(0.52, 0.80, body));
+            if (kind > 1.1) {
+              alpha *= 1.5;
+              water = mix(vec3(0.66, 0.74, 0.78), vec3(0.97, 0.98, 0.98), smoothstep(0.50, 0.72, body));
+            }
           } else {
             float wisps = smoothstep(0.30, 0.85, torn.g * 0.7 + fine.g * 0.45);
             alpha = wisps * (1.0 - smoothstep(0.1, 0.95, ragged)) * (1.0 - smoothstep(0.7, 1.0, r)) * 0.055 * smoothstep(0.0, 0.15, age) * (1.0 - age);
