@@ -55,7 +55,7 @@ class Layer {
     const surface = this.surface.image.data, motion = this.motion.image.data
     const seaCovers = (g, open) => smoothstep(open - this.rail[g % flow.columns], 0.03, 0.13) * (flow.inside[g] ? smoothstep(open - bed[g], 0.03, 0.13) : 1)
     const drown = (g, height, deep) => {
-      const open = sea.at(flow.x[g], flow.z[g]), target = this.exposed[g] * smoothstep(open - this.rail[g % flow.columns], 0, 0.1) * smoothstep(deep, 0.6, 1.1) * (1 - smoothstep(Math.abs(open - height), 0.12, 0.38))
+      const open = sea.at(flow.x[g], flow.z[g]), target = this.exposed[g] * smoothstep(open - this.rail[g % flow.columns], 0, 0.1) * smoothstep(deep, 0.45, 0.9) * (1 - smoothstep(Math.abs(open - height), 0.12, 0.38))
       drowned[g] = Math.min(drowned[g] + (target - drowned[g]) * ease, seaCovers(g, open))
       motion[g * 4 + 3] = drowned[g]
       surface[g * 4] = height + (open + 0.012 - height) * smoothstep(drowned[g], 0.1, 0.5)
@@ -142,13 +142,27 @@ class Layer {
   }
 }
 
+const beneath = { uBeneath: { value: null } }, frame = new THREE.Vector2()
+
+function lookBeneath(renderer) {
+  renderer.getDrawingBufferSize(frame)
+  const seen = beneath.uBeneath.value
+  if (seen?.image.width !== frame.x || seen.image.height !== frame.y) {
+    seen?.dispose()
+    beneath.uBeneath.value = new THREE.FramebufferTexture(frame.x, frame.y)
+    beneath.uBeneath.value.minFilter = beneath.uBeneath.value.magFilter = THREE.LinearFilter
+  }
+  renderer.copyFramebufferToTexture(beneath.uBeneath.value)
+}
+
 function waterMaterial(layer, light, time) {
-  const { start, cell, columns, rows } = layer.flow
+  const { start, cell, columns, rows, inside } = layer.flow, aboard = floats(columns, rows)
+  inside.forEach((held, g) => { aboard.image.data[g * 4] = held })
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: {
       uFlash: flash, uPour: squall, uLight: { value: light }, uGale: weather.uniforms.uGale, uFair: weather.uniforms.uFair, uLace: lace,
-      uSurface: { value: layer.surface }, uMotion: { value: layer.motion }, uTime: time, uUp: onDeck.uUp,
+      uSurface: { value: layer.surface }, uMotion: { value: layer.motion }, uTime: time, uUp: onDeck.uUp, uBeneath: beneath.uBeneath, uAboard: { value: aboard },
       uGrid: { value: new THREE.Vector4(start, -cell * (rows - 1) / 2, 1 / cell, cell) }, uSize: { value: new THREE.Vector2(columns, rows) },
     },
     vertexShader: /* glsl */`
@@ -188,8 +202,8 @@ function waterMaterial(layer, light, time) {
       }`,
     fragmentShader: /* glsl */`
       ${SKY_GLSL}
-      uniform sampler2D uSurface, uMotion, uLace;
-      uniform mat4 modelMatrix;
+      uniform sampler2D uSurface, uMotion, uLace, uBeneath, uAboard;
+      uniform mat4 modelMatrix, projectionMatrix;
       uniform vec4 uGrid;
       uniform vec2 uSize;
       uniform float uTime;
@@ -200,6 +214,11 @@ function waterMaterial(layer, light, time) {
       vec4 surface(vec2 cell) { return texture2D(uSurface, (cell + 0.5) / uSize); }
       float web(vec2 p) { return texture2D(uLace, p / 1.3).r * 0.55 + texture2D(uLace, p.yx / 0.47 + 0.3).r * 0.45; }
       vec2 swirl(vec2 p) { return vec2(vnoise(p * 7.0), vnoise(p * 7.0 + 31.0)) * 0.6 + vec2(vnoise(p * 17.0), vnoise(p * 17.0 + 17.0)) * 0.4 - 0.5; }
+      float dimples(vec2 p) { return vnoise(p * 5.0 + uTime * 0.7) * 0.55 + vnoise(p.yx * 9.0 - uTime * 0.9) * 0.3 + vnoise(p * 19.0 + uTime * 1.3) * 0.15; }
+      float focused(vec2 p) {
+        float a = abs(vnoise(p * 9.0 + uTime * 0.8) - 0.5), b = abs(vnoise(p.yx * 11.0 - uTime * 0.7) - 0.5);
+        return pow(1.0 - min(a, b) * 2.0, 10.0);
+      }
       void main() {
         vec4 s = surface(vCell);
         if (vStray > 0.001) discard;
@@ -231,16 +250,30 @@ function waterMaterial(layer, light, time) {
         float white = clamp(s.b * 0.75 + falling * 0.45 + 0.12 * smoothstep(0.8, 1.8, pace), 0.0, 1.0);
         float rim = (1.0 - smoothstep(0.003, 0.03, depth)) * white;
         float foam = smoothstep(0.86 - 0.55 * white, 1.12 - 0.55 * white, froth + 0.15 * rim) * smoothstep(0.02, 0.25, white);
-        float murk = 1.0 - exp(-0.4 * depth - 2.0 * pow(depth, 2.5)), milk = 0.45 * (1.0 - exp(-depth * 5.0 * white * white)) * (1.0 - 0.8 * smoothstep(0.2, 0.55, depth));
-        vec3 water = mix(mix(vec3(0.105, 0.130, 0.118), vec3(0.020, 0.052, 0.050), smoothstep(0.3, 1.1, depth)), vec3(0.27, 0.295, 0.285), milk);
-        vec3 c = mix(water, skyBase(normalize(r)), fresnel) + vec3(0.9, 0.86, 0.75) * pow(max(dot(normalize(uLight + eye), n), 0.0), 180.0) * 0.6;
-        c = mix(c, vec3(0.60, 0.64, 0.655) * (0.78 + 0.22 * n.y), foam * 0.92);
-        float alpha = max(max(murk, milk), max(foam * 0.9, max(fresnel * 0.9, 0.05))) * smoothstep(0.0008, 0.007, depth);
+        float level = dimples(vBoat.xz);
+        vec2 dimple = (vec2(dimples(vBoat.xz + vec2(0.02, 0.0)), dimples(vBoat.xz + vec2(0.0, 0.02))) - level) / 0.02 * 0.07 * smoothstep(0.0, 0.08, depth);
+        vec3 still = normalize(mat3(modelMatrix) * vec3(-grade.x + dimple.x + chop.x * 0.6, 1.0, -grade.y + dimple.y + chop.y * 0.6));
+        vec3 bent = refract(-eye, still, 0.75), down = normalize(mat3(modelMatrix) * vec3(0.0, -1.0, 0.0));
+        float path = min(depth / max(dot(bent, down), 0.35), 1.6);
+        vec4 bottom = projectionMatrix * viewMatrix * vec4(vWorld + bent * path, 1.0);
+        vec2 landed = (vBoat.xz + (bent * mat3(modelMatrix)).xz * path - uGrid.xy) * uGrid.z;
+        float aboard = mix(1.0, smoothstep(0.35, 0.75, texture2D(uAboard, (landed + 0.5) / uSize).r), smoothstep(0.05, 0.2, depth));
+        vec3 under = texture2D(uBeneath, clamp(bottom.xy / bottom.w * 0.5 + 0.5, 0.002, 0.998)).rgb;
+        under *= 1.0 + (focused(vBoat.xz) - 0.22) * 0.13 * smoothstep(0.01, 0.12, depth) * (1.0 - smoothstep(0.35, 0.9, depth));
+
         float drowned = texture2D(uMotion, (vCell + 0.5) / uSize).a;
-        alpha = mix(alpha, 1.0, smoothstep(0.15, 0.5, drowned) * smoothstep(0.0, 0.12, depth)) * (1.0 - smoothstep(0.5, 0.95, drowned));
-        gl_FragColor = vec4(c, alpha);
+        float murk = 4.0 * pow(depth, 3.0), milk = 0.5 * (1.0 - exp(-depth * 5.0 * white * white)) * (1.0 - 0.8 * smoothstep(0.2, 0.55, depth));
+        vec3 clear = exp(-vec3(0.80, 0.42, 0.52) * (path + depth) - murk) * mix(1.0, 0.86, smoothstep(0.0, 0.05, depth)) * (1.0 - milk) * (1.0 - smoothstep(0.15, 0.5, drowned) * smoothstep(0.0, 0.12, depth));
+        clear *= aboard * (1.0 - fresnel) * (1.0 - foam * 0.92);
+        vec3 water = mix(mix(vec3(0.105, 0.130, 0.118), vec3(0.020, 0.052, 0.050), smoothstep(0.2, 0.85, depth)), vec3(0.27, 0.295, 0.285), milk);
+        vec3 c = mix(water, skyBase(normalize(r)), fresnel);
+        c = mix(c, vec3(0.60, 0.64, 0.655) * (0.78 + 0.22 * n.y), foam * 0.92);
+        c += vec3(0.9, 0.86, 0.75) * pow(max(dot(normalize(uLight + eye), n), 0.0), 180.0) * 0.6 * (1.0 - foam);
+        gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - clear) + under * clear;
+        gl_FragColor.a = smoothstep(0.0008, 0.007, depth) * (1.0 - smoothstep(0.5, 0.95, drowned));
       }`,
   })
 }
@@ -347,6 +380,7 @@ export function createDeckWater(deck, hull, light, midships) {
     const mesh = new THREE.Mesh(layer.geometry(), waterMaterial(layer, light, time))
     mesh.frustumCulled = false
     mesh.renderOrder = 1 + i
+    mesh.onBeforeRender = lookBeneath
     return mesh
   })
   onDeck.uDeck.value = upper.surface
