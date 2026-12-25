@@ -10,7 +10,7 @@ const SECONDS_IN_SIGHT = 14, SECONDS_BETWEEN_DIVES = 1.5
 const ROUGH_ENOUGH_TO_DIVE = 6.5
 const DIM = new THREE.Color(0.2, 0.25, 0.25)
 
-export const habits = { odds: 0.2, shyness: 60 }
+export const habits = { odds: 0.27, shyness: 45 }
 
 function bodyAxis(body) {
   const head = new THREE.Vector3(), tail = new THREE.Vector3()
