@@ -297,6 +297,7 @@ let swamped = false
 function dive(aboardWater) {
   const depth = seenHeight(camera.position.x, camera.position.z) - camera.position.y
   murk.update(depth)
+  under.style.opacity = clamp(depth * 3, 0, 0.5)
   spray.points.visible = rain.lines.visible = depth < 0
   for (const mesh of aboardWater.meshes) mesh.material.visible = depth < 0
   if (depth > 0 !== swamped && Math.abs(depth) > 0.03) {

@@ -83,10 +83,10 @@ export function seenHeight(x, z) {
 }
 
 export const submerged = { value: 0 }
-const MURK = [0.034, 0.112, 0.108], CLARITY = 0.028
+const MURK = [0.016, 0.056, 0.057], CLARITY = 0.05
 const murkiness = () => MURK.map(c => c * (1 + 0.5 * weather.fair))
 const MURK_GLSL = /* glsl */`
-  vec3 murk(vec3 d) { return vec3(${MURK.join(', ')}) * (1.0 + 0.5 * uFair) * (d.y > 0.0 ? 1.0 + 1.1 * d.y : 1.0 + 0.8 * max(d.y, -1.0)); }`
+  vec3 murk(vec3 d) { return vec3(${MURK.join(', ')}) * (1.0 + 0.5 * uFair) * (d.y > 0.0 ? 1.0 + 1.6 * d.y : 1.0 + 0.9 * max(d.y * 1.8, -1.0)); }`
 
 export function createMurk() {
   const fog = new THREE.FogExp2(0, 0)
@@ -96,7 +96,7 @@ export function createMurk() {
       submerged.value = THREE.MathUtils.smoothstep(depth, -0.2, -0.05)
       fog.density = CLARITY * THREE.MathUtils.smoothstep(depth, 0, 0.18)
       const [r, g, b] = murkiness(), least = Math.min(r, g, b), toe = least < 0.08 ? least - 6.25 * least * least : 0.04
-      fog.color.setRGB(r - toe, g - toe, b - toe).convertLinearToSRGB()
+      fog.color.setRGB(r - toe, g - toe, b - toe).convertLinearToSRGB().multiplyScalar(0.42)
     },
   }
 }
