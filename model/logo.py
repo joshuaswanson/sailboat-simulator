@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw
 
 VIEWER = Path(__file__).parent / "viewer"
 SEA, WHITE, CORAL = "#0b3a49", "#ffffff", "#ff7f63"
-SIZE, SMALL, RING_IN_FRAME = 100, 34, 2.6 / 3.1
+SIZE, SMALL, RING_IN_FRAME = 100, 44, 2.6 / 3.1
 
 def life_ring(x, y, across):
     return f'<image href="ring.webp" x="{x - across / 2:.1f}" y="{y - across / 2:.1f}" width="{across:.1f}" height="{across:.1f}"/>'
