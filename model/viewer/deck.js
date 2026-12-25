@@ -55,7 +55,7 @@ class Layer {
     const surface = this.surface.image.data, motion = this.motion.image.data
     const seaCovers = (g, open) => smoothstep(open - this.rail[g % flow.columns], 0.03, 0.13) * (flow.inside[g] ? smoothstep(open - bed[g], 0.03, 0.13) : 1)
     const drown = (g, height, deep) => {
-      const open = sea.at(flow.x[g], flow.z[g]), target = this.exposed[g] * smoothstep(open - this.rail[g % flow.columns], 0, 0.1) * smoothstep(deep, 0.25, 0.6) * (1 - smoothstep(Math.abs(open - height), 0.12, 0.38))
+      const open = sea.at(flow.x[g], flow.z[g]), target = this.exposed[g] * smoothstep(open - this.rail[g % flow.columns], 0, 0.1) * smoothstep(deep, 0.6, 1.1) * (1 - smoothstep(Math.abs(open - height), 0.12, 0.38))
       drowned[g] = Math.min(drowned[g] + (target - drowned[g]) * ease, seaCovers(g, open))
       motion[g * 4 + 3] = drowned[g]
       surface[g * 4] = height + (open + 0.012 - height) * smoothstep(drowned[g], 0.1, 0.5)
@@ -231,8 +231,8 @@ function waterMaterial(layer, light, time) {
         float white = clamp(s.b * 0.75 + falling * 0.45 + 0.12 * smoothstep(0.8, 1.8, pace), 0.0, 1.0);
         float rim = (1.0 - smoothstep(0.003, 0.03, depth)) * white;
         float foam = smoothstep(0.86 - 0.55 * white, 1.12 - 0.55 * white, froth + 0.15 * rim) * smoothstep(0.02, 0.25, white);
-        float murk = 1.0 - exp(-0.9 * depth - 11.0 * pow(depth, 2.5)), milk = 0.6 * (1.0 - exp(-depth * 5.0 * white * white)) * (1.0 - 0.8 * smoothstep(0.2, 0.55, depth));
-        vec3 water = mix(mix(vec3(0.085, 0.150, 0.140), vec3(0.016, 0.052, 0.056), smoothstep(0.12, 0.6, depth)), vec3(0.19, 0.26, 0.25), milk);
+        float murk = 1.0 - exp(-0.4 * depth - 2.0 * pow(depth, 2.5)), milk = 0.45 * (1.0 - exp(-depth * 5.0 * white * white)) * (1.0 - 0.8 * smoothstep(0.2, 0.55, depth));
+        vec3 water = mix(mix(vec3(0.105, 0.130, 0.118), vec3(0.020, 0.052, 0.050), smoothstep(0.3, 1.1, depth)), vec3(0.27, 0.295, 0.285), milk);
         vec3 c = mix(water, skyBase(normalize(r)), fresnel) + vec3(0.9, 0.86, 0.75) * pow(max(dot(normalize(uLight + eye), n), 0.0), 180.0) * 0.6;
         c = mix(c, vec3(0.60, 0.64, 0.655) * (0.78 + 0.22 * n.y), foam * 0.92);
         float alpha = max(max(murk, milk), max(foam * 0.9, max(fresnel * 0.9, 0.05))) * smoothstep(0.0008, 0.007, depth);
