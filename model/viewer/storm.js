@@ -10,6 +10,7 @@ import { createDeckWater } from './deck.js'
 import { createMainsail } from './mainsail.js'
 import { createSounder, immersed } from './beneath.js'
 import { createShark } from './shark.js'
+import { createDolphins } from './dolphins.js'
 import { hoist, onSetSail } from './title.js'
 import { createPad } from './pad.js'
 import { createWaterline } from './waterline.js'
@@ -234,6 +235,16 @@ function pelt(dt) {
   }
 }
 
+function splashOf(at, heading, power) {
+  sound.splash(0.05 * power)
+  const c = Math.cos(heading), s = Math.sin(heading)
+  for (let i = 0; i < 260 * power; i++) {
+    const turn = Math.random() * 2 * Math.PI, out = Math.random() * 1.5 * power, forward = 1.8 * Math.random()
+    velocity.set(Math.cos(turn) * out + forward * c - ship.velocity.x, (1 + 3.2 * Math.random()) * power, Math.sin(turn) * out - forward * s - ship.velocity.y)
+    spray.emit(at, velocity, 0.5, pick(0.4, 0.03))
+  }
+}
+
 let drenched = 0, slam = 0, lastDepth = 0, soaked = 0, lastRoll = 0
 function splashDown() {
   const roll = Math.abs(ship.roll.value), falling = lastRoll < 1.25 && roll >= 1.25
@@ -390,6 +401,7 @@ async function start() {
   boat.add(model)
   const main = createMainsail(model)
   const shark = createShark(renderer, scene)
+  const dolphins = createDolphins(renderer, scene, ship, splashOf)
   const sounder = createSounder(renderer, boat, model)
   const aboardWater = createDeckWater(deck, hull, LIGHT, MIDSHIPS)
   model.add(...aboardWater.meshes)
@@ -430,6 +442,7 @@ async function start() {
     splashDown()
     pelt(dt)
     spindrift()
+    if (sailing) dolphins.update(dt, camera)
     spray.update(dt)
     sky.update(t)
     rain.update(dt)
@@ -437,7 +450,7 @@ async function start() {
     turnWithBoat(dt)
   }
   if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.storm = {
-    ship, weather, helm, camera, aboardWater, waterline, lens, setPaused, setAboard,
+    ship, weather, helm, camera, aboardWater, waterline, lens, dolphins, setPaused, setAboard,
     get now() {
       const eye = aboard ? helm.camera : camera, degrees = THREE.MathUtils.radToDeg
       return {
