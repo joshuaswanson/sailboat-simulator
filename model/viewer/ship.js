@@ -8,6 +8,7 @@ const STERN_TRIM = 0.03
 const STATIONS = [-5.2, -3.4, -1.7, 0, 1.7, 3.4, 5.2], SIDES = [-1.4, 0, 1.4]
 const VANISHING_STABILITY = 2.15
 const BREAKING_BLOW = 16
+const FOAM_LASTS = 14
 const SECONDS_INVERTED = 7
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
 export const BOW = new THREE.Vector3(5.5, 1.5, 0)
@@ -144,11 +145,12 @@ export class Ship {
     this.group.updateMatrixWorld(true)
     const bow = this.group.localToWorld(BOW.clone())
     this.buried = Math.cos(this.roll.value) > 0.3 ? waterHeight(bow.x, bow.z) - bow.y : 0
-    this.leaveTrail()
+    this.leaveTrail(dt)
   }
 
-  leaveTrail() {
-    const h = this.history, newest = h[0]
+  leaveTrail(dt) {
+    const h = this.history, newest = h[0], fading = Math.exp(-dt / FOAM_LASTS)
+    for (const p of h) p.z *= fading
     if (Math.hypot(origin.x - newest.x, origin.y - newest.y) > 2) h.unshift(h.pop().set(origin.x, origin.y, clamp(this.speed / 3, 0, 1.15)))
     const c = Math.cos(this.heading), s = Math.sin(this.heading), power = clamp(this.speed / 3, 0, 1.15)
     this.trail[0].set(4.5 * c, -4.5 * s, 0, power)
