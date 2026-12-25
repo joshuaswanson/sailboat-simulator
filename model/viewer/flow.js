@@ -17,6 +17,8 @@ const COCKPIT_DRAIN = 0.14
 const FREEING_PORTS = 0.35
 const LAID_OVER = [0.72, 0.9]
 const CLINGING = 0.05
+const OVERWHELMED = [1.5, 2.1]
+const AMIDSHIPS = [2.5, 5, 8]
 const AWASH = 1, SHORE = 2
 
 export class SeaAlongside {
@@ -239,7 +241,7 @@ export class DeckFlow {
   }
 
   letSeaIn(dt, up, sea) {
-    this.tipped = 1 - smoothstep(up.y, ...LAID_OVER)
+    this.tipped = Math.max(1 - smoothstep(up.y, ...LAID_OVER), smoothstep(Math.min(...AMIDSHIPS.map(x => sea.at(x, 0))), ...OVERWHELMED))
     this.reached.fill(0)
     if (!this.tipped) return
     const { n, columns, inside, open, under, bed, depth, froth, reached, queue, rail, x, z } = this
