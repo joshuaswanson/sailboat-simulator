@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La Vie en Rose</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: linear-gradient(#7fa3c4, #dfe5e6 62%, #c3cbcc); }
+  canvas { display: block; cursor: grab; touch-action: none; opacity: 0; transition: opacity .8s; }
+  canvas.ready { opacity: 1; }
+  canvas:active { cursor: grabbing; }
+  #bar { position: fixed; left: 50%; top: 50%; width: 180px; height: 3px; margin-left: -90px; border-radius: 2px; background: #ffffff66; transition: opacity .4s; }
+  #bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: #2f6f6c; }
+  #error { position: fixed; inset: 0; display: grid; place-items: center; font: 16px system-ui; color: #22383a; }
+  #error:empty { display: none; }
+</style>
+<div id="bar"><i></i></div>
+<div id="error"></div>
+<script type="importmap">{ "imports": { "three": "./three/three.module.js", "three/addons/": "./three/addons/" } }</script>
+<script type="module">
+import * as THREE from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { Sky } from 'three/addons/objects/Sky.js'
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
+renderer.toneMapping = THREE.ACESFilmicToneMapping
+renderer.toneMappingExposure = 0.8
+renderer.shadowMap.enabled = true
+renderer.shadowMap.type = THREE.PCFSoftShadowMap
+document.body.append(renderer.domElement)
+
+const scene = new THREE.Scene()
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 300)
+const sunDirection = new THREE.Vector3(-0.45, 0.75, 0.6).normalize()
+
+const skyScene = new THREE.Scene()
+const sky = new Sky()
+sky.scale.setScalar(1000)
+Object.entries({ turbidity: 3, rayleigh: 1.2, mieCoefficient: 0.003, mieDirectionalG: 0.7 }).forEach(([k, v]) => { sky.material.uniforms[k].value = v })
+sky.material.uniforms.sunPosition.value.copy(sunDirection)
+skyScene.add(sky)
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(skyScene, 0.02).texture
+scene.environmentIntensity = 0.45
+scene.add(new THREE.HemisphereLight(0xdfeaf2, 0x9a958c, 0.9))
+
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.6)
+sun.castShadow = true
+sun.shadow.mapSize.set(4096, 4096)
+sun.shadow.bias = -0.0003
+sun.shadow.normalBias = 0.015
+Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 60 })
+scene.add(sun, sun.target)
+
+const controls = new OrbitControls(camera, renderer.domElement)
+controls.enableDamping = true
+controls.dampingFactor = 0.06
+controls.zoomToCursor = true
+controls.minDistance = 0.6
+controls.maxDistance = 60
+controls.autoRotate = true
+controls.autoRotateSpeed = 0.7
+controls.addEventListener('start', () => { controls.autoRotate = false })
+
+const resize = () => {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+  renderer.setSize(innerWidth, innerHeight)
+  camera.aspect = innerWidth / innerHeight
+  camera.updateProjectionMatrix()
+}
+addEventListener('resize', resize)
+resize()
+
+const bar = document.getElementById('bar')
+new GLTFLoader().load('../la-vie-en-rose.glb', ({ scene: boat }) => {
+  boat.traverse(o => {
+    if (!o.isMesh) return
+    const clear = o.material.transparent
+    o.castShadow = !clear
+    o.receiveShadow = true
+    if (clear) o.material.depthWrite = false
+    if (o.material.map) o.material.map.anisotropy = 8
+  })
+  scene.add(boat)
+  const box = new THREE.Box3().setFromObject(boat)
+  const centre = box.getCenter(new THREE.Vector3())
+  const target = new THREE.Vector3(centre.x, 2.6, centre.z)
+  sun.target.position.copy(centre)
+  sun.position.copy(centre).addScaledVector(sunDirection, 30)
+  controls.target.copy(target)
+  const fit = Math.max(1, 1.5 / camera.aspect)
+  camera.position.copy(target).add(new THREE.Vector3(-15, 3.5, 17).multiplyScalar(fit))
+  controls.update()
+  bar.style.opacity = 0
+  renderer.domElement.classList.add('ready')
+  renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera) })
+}, e => { bar.firstChild.style.width = `${100 * e.loaded / (e.total || 48.8e6)}%` },
+e => { bar.style.opacity = 0; document.getElementById('error').textContent = 'The model could not be loaded'; console.error(e) })
+</script>
+</html>
