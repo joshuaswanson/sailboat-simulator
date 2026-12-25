@@ -92,8 +92,8 @@ function changeWeather(t, dt) {
 const controls = new OrbitControls(camera, renderer.domElement)
 controls.enableDamping = true
 controls.dampingFactor = 0.06
-controls.zoomToCursor = true
-controls.minDistance = 0.8
+controls.enablePan = false
+controls.minDistance = 5
 controls.maxDistance = 90
 controls.maxPolarAngle = 1.7
 controls.autoRotate = true
