@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { createMurk, createSea, createSky, flash, seenHeight, squall, submerged, updateSquall, setForce, weather, waterHeight } from './sea.js'
 import { createSpray, createSpindrift, createRain, rainfall } from './weather.js'
 import { createLightning } from './lightning.js'
@@ -317,12 +318,14 @@ function dive(aboardWater) {
   return depth
 }
 
+const UNZIPPED_MODEL_BYTES = 17e6
+
 async function start() {
   const bar = document.getElementById('bar')
   const [hull, deck, { scene: model }] = await Promise.all([
     fetch('hull.json').then(r => r.json()),
     fetch('deck.json').then(r => r.json()),
-    new GLTFLoader().loadAsync('la-vie-en-rose-storm.glb', e => { bar.firstChild.style.width = `${100 * e.loaded / (e.total || 47e6)}%` }),
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('la-vie-en-rose-storm.glb', e => { bar.firstChild.style.width = `${Math.min(100, 100 * e.loaded / UNZIPPED_MODEL_BYTES)}%` }),
   ])
   lines = hull
   model.traverse(o => {

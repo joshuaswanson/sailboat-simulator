@@ -1,4 +1,4 @@
-"""Writes viewer/la-vie-en-rose-storm.glb (reefed jib and mizzen set, main stowed) and viewer/hull.json. Run: blender -b la-vie-en-rose.blend --python export_storm.py"""
+"""Writes viewer/la-vie-en-rose-storm.glb (reefed jib and mizzen set, main stowed) and viewer/hull.json. Run: blender -b la-vie-en-rose.blend --python export_storm.py && npm --prefix pack install && npm --prefix pack run pack"""
 import json
 import sys
 from pathlib import Path
