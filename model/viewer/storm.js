@@ -61,7 +61,7 @@ function light() {
   scene.environmentIntensity = lerp(1.55, 0.8, weather.fair)
 }
 
-const NAMES = ['Calm', 'Light air', 'Light breeze', 'Gentle breeze', 'Moderate breeze', 'Fresh breeze', 'Strong breeze', 'Near gale', 'Gale', 'Strong gale', 'Storm', 'Violent storm']
+const NAMES = ['Calm', 'Light air', 'Light breeze', 'Gentle breeze', 'Moderate breeze', 'Fresh breeze', 'Strong breeze', 'Near gale', 'Gale', 'Strong gale', 'Storm', 'Violent storm', 'Hurricane']
 const slider = document.querySelector('#storm input'), label = document.querySelector('#storm output')
 let wanted = Number(slider.value), lit = -1
 const showForce = () => {

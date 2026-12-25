@@ -127,7 +127,7 @@ export function createSound(button) {
     },
     update(t, { ship, slam, pool, camera, aboard, depth }) {
       if (!audio) return
-      const blow = clamp(weather.wind / 30, 0, 1), gust = 0.82 + 0.18 * Math.sin(t * 0.43) + 0.10 * Math.sin(t * 0.91 + 1.3)
+      const blow = clamp(weather.wind / 30, 0, 1.16), gust = 0.82 + 0.18 * Math.sin(t * 0.43) + 0.10 * Math.sin(t * 0.91 + 1.3)
       const near = aboard ? 1 : clamp(13 / camera.position.length(), 0.22, 1), sunk = depth > 0 ? 1 : 0
       const windward = -0.45 * sideOf(camera, WIND.x, WIND.y), capsized = smoothstep(-Math.cos(ship.roll.value), -0.2, 0.4)
       audio.air.frequency.setTargetAtTime(sunk ? 260 : 20000, audio.context.currentTime, 0.07)

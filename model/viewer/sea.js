@@ -14,14 +14,14 @@ const WAVES = [
 })
 
 export const origin = new THREE.Vector2()
-export const weather = { force: 7, gale: 1, fair: 0, wind: 15.5, steepness: 0.82, uniforms: { uGale: { value: 1 }, uFair: { value: 0 } } }
+export const weather = { force: 7, gale: 1, fair: 0, hurricane: 0, wind: 15.5, steepness: 0.82, uniforms: { uGale: { value: 1 }, uFair: { value: 0 }, uHurricane: { value: 0 } } }
 
 const table = (rows, x) => {
   const i = Math.max(1, rows.findIndex(row => row[0] >= x)), [a, u] = rows[i - 1], [b, v] = rows[i]
   return u + (v - u) * THREE.MathUtils.clamp((x - a) / (b - a), 0, 1)
 }
-const HEIGHT = [[1, 0.03], [3, 0.16], [5, 0.50], [7, 1], [9, 1.55], [11, 2.1]]
-const LENGTH = [[1, 0.26], [3, 0.40], [5, 0.72], [7, 1], [9, 1.28], [11, 1.6]]
+const HEIGHT = [[1, 0.03], [3, 0.16], [5, 0.50], [7, 1], [9, 1.55], [11, 2.1], [12, 2.6]]
+const LENGTH = [[1, 0.26], [3, 0.40], [5, 0.72], [7, 1], [9, 1.28], [11, 1.6], [12, 1.78]]
 
 export function setForce(force) {
   const height = table(HEIGHT, force), stretch = table(LENGTH, force)
@@ -34,9 +34,11 @@ export function setForce(force) {
   Object.assign(weather, {
     force, steepness: Math.min(0.82, 0.92 / fold), wind: 0.836 * force ** 1.5,
     gale: THREE.MathUtils.clamp((force - 3) / 4, 0, 2), fair: 1 - THREE.MathUtils.smoothstep(force, 2.5, 6.3),
+    hurricane: THREE.MathUtils.smoothstep(force, 11, 12),
   })
   weather.uniforms.uGale.value = weather.gale
   weather.uniforms.uFair.value = weather.fair
+  weather.uniforms.uHurricane.value = weather.hurricane
 }
 
 export function advanceSea(dx, dz, dt) {
@@ -105,7 +107,7 @@ export const squall = { value: 0 }
 
 export function updateSquall(t, dt) {
   const { smoothstep } = THREE.MathUtils
-  const passing = smoothstep(Math.sin(t * 0.055) + 0.5 * Math.sin(t * 0.131 + 2), -0.3, 0.6), steady = 0.4 * smoothstep(weather.force, 9.8, 10.8)
+  const passing = smoothstep(Math.sin(t * 0.055) + 0.5 * Math.sin(t * 0.131 + 2), -0.3, 0.6), steady = 0.4 * smoothstep(weather.force, 9.8, 10.8) + 0.5 * weather.hurricane
   const wanted = smoothstep(weather.force, 7.8, 9.5) * Math.max(passing, steady)
   squall.value += (wanted - squall.value) * (1 - Math.exp(-0.5 * dt))
 }
@@ -237,7 +239,7 @@ export function createSea(hull, deck, light) {
   sheer.needsUpdate = true
   const uniforms = {
     ...washed, uSolid: { value: decks(deck) }, uSolidSpan: { value: new THREE.Vector4(deck.start - deck.cell / 2, -deck.cell * deck.rows / 2, 1 / (deck.cell * deck.columns), 1 / (deck.cell * deck.rows)) },
-    uFlash: flash, uPour: squall, uTime: { value: 0 }, uGale: { value: 1 }, uFair: { value: 0 }, uSteepness: { value: 0.82 }, uLight: { value: light }, uRipples: { value: rippleSlopes() }, uLace: lace, uHalf: { value: half },
+    uFlash: flash, uPour: squall, uTime: { value: 0 }, uGale: { value: 1 }, uFair: { value: 0 }, uSteepness: { value: 0.82 }, uHurricane: weather.uniforms.uHurricane, uLight: { value: light }, uRipples: { value: rippleSlopes() }, uLace: lace, uHalf: { value: half },
     uHull: { value: new THREE.Vector3(hull.length, hull.bottom, hull.top) }, uToBoat: { value: new THREE.Matrix4() }, uSlam: { value: 0 },
     uWave: { value: WAVES.map(w => new THREE.Vector4(w.x, w.z, w.k, w.amplitude)) },
     uPhase: { value: WAVES.map(() => 0) }, uDrift: { value: origin }, uSheer: { value: sheer },
@@ -290,6 +292,7 @@ export function createSea(hull, deck, light) {
       }`,
     fragmentShader: /* glsl */`
       ${SKY_GLSL}
+      uniform float uHurricane;
       ${MURK_GLSL}
       uniform sampler2D uRipples, uLace, uHalf;
       uniform sampler2D uSheer, uSolid, uDrowned;
@@ -374,7 +377,7 @@ export function createSea(hull, deck, light) {
         float streak = (texture2D(uLace, vec2(along.x / 34.0, along.y / 6.5) + ripple * 0.035).r * 0.6 + texture2D(uLace, vec2(along.x / 83.0 + along.y / 190.0, along.y / 14.7) + 0.37).r * 0.5) * smoothstep(0.42, 0.85, vnoise(vec2(along.x * 0.022, along.y * 0.16)));
         float foam = breaking * smoothstep(0.40, 0.74, lace + breaking * 0.24);
         foam = max(foam, spent * smoothstep(0.34, 0.66, lace) * 0.62);
-        foam = max(foam, smoothstep(0.22, 0.62, streak) * 0.26 * uGale * (0.4 + 1.0 * lace) * (1.0 - 0.7 * smoothstep(40.0, 220.0, far)));
+        foam = max(foam, smoothstep(0.22 - 0.16 * uHurricane, 0.62 - 0.12 * uHurricane, streak) * (0.26 + 0.26 * uHurricane) * uGale * (0.4 + 1.0 * lace) * (1.0 - 0.7 * smoothstep(40.0, 220.0, far)));
 
         float shallow = 1.0 - smoothstep(0.0, 0.45, b.y - max(solid, rail(b.x)));
         c = mix(c, vec3(0.10, 0.20, 0.20), onDeck * (0.35 + 0.35 * shallow));

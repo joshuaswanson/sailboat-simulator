@@ -148,7 +148,7 @@ export function createSpindrift(spray, drift) {
   const p = new THREE.Vector3(), v = new THREE.Vector3()
   return () => {
     if (weather.force < 6) return
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 26 + 70 * weather.hurricane; i++) {
       const a = Math.random() * 2 * Math.PI, r = 16 + 40 * Math.random()
       const x = r * Math.cos(a), z = r * Math.sin(a), y = waterHeight(x, z, 9)
       if (y < 1.75 * Math.max(weather.gale, 1)) continue

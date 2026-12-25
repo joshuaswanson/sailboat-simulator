@@ -118,7 +118,7 @@ export class Ship {
   rollOver(lean, face, dt) {
     const roll = this.roll, angle = Math.abs(roll.value)
     const danger = this.respite > 0 ? 0 : this.beamOn * smoothstep(weather.force, 8.8, 10.8)
-    let push = 9 * lean * Math.max(Math.cos(roll.value), 0) + this.tack * danger * BREAKING_BLOW * smoothstep(face, 0.12, 0.42) * (1 - smoothstep(angle, 1.9, 2.5))
+    let push = 9 * lean * Math.max(Math.cos(roll.value), 0) + this.tack * danger * BREAKING_BLOW * (1 + 0.3 * weather.hurricane) * smoothstep(face, 0.12, 0.42) * (1 - smoothstep(angle, 1.9, 2.5))
     this.respite = Math.max(this.respite - dt, 0)
     if (angle > VANISHING_STABILITY) {
       if (!this.inverted) this.rolling = Math.sign(roll.value)
