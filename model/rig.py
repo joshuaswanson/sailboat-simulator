@@ -153,7 +153,7 @@ def folds(seed, amplitude):
         return amplitude * total / 3.2
     return f
 
-def sail_cover(name, top, bottom, x_mast, w_boom, w_mast, seed, boom, r_boom):
+def cover_shape(top, bottom, x_mast, w_boom, w_mast, seed, boom, r_boom):
     zt, zb = pchip(*zip(*top)), pchip(*zip(*bottom))
     x0, x1 = top[0][0], top[-1][0]
     xs = np.r_[np.linspace(x0, x1 - 30, 380), np.linspace(x1 - 29.5, x1, 80)]
@@ -183,6 +183,10 @@ def sail_cover(name, top, bottom, x_mast, w_boom, w_mast, seed, boom, r_boom):
                 clear = max((r_boom + 0.5) ** 2 - (z + sag - axis_z) ** 2, 0) ** 0.5
                 row.append((x, s * max(y, clear, 0.12), z + sag))
         P.append(row)
+    return P, m
+
+def sail_cover(name, *shape):
+    P, m = cover_shape(*shape)
     aft = [tuple(np.mean(P[0], 0) - [0.6, 0, 0])] * (2 * m)
     grid(name, [aft, *P], "canvas_sage", closed=True, sharp=80)
     for s in (1, -1):
@@ -192,9 +196,11 @@ def sail_cover(name, top, bottom, x_mast, w_boom, w_mast, seed, boom, r_boom):
         for k in range(6, len(P) - 8, 38):
             lathe("Cover fastener", [(0, 0.3), (0.4, 0.22), (0.5, 0)], "stainless", np.array(P[k][idx + (2 if s > 0 else -2)]) + [0, s * 0.05, 0], (0, s, 0), 12)
 
+MAIN_COVER = ([(77, 101.5), (100, 103.5), (130, 104.2), (160, 104.4), (190, 105.6), (220, 106.4), (246, 108.5), (260, 113), (274, 121), (287, 132.5), (295, 143), (300, 150), (309, 152.5)],
+              [(77, 92.2), (120, 90.8), (190, 91), (255, 90.6), (309, 91)], main_x(110), 5.0, 5.6, 11, MAIN_BOOM, 2.7)
+
 def covers():
-    sail_cover("Main sail cover", [(77, 101.5), (100, 103.5), (130, 104.2), (160, 104.4), (190, 105.6), (220, 106.4), (246, 108.5), (260, 113), (274, 121), (287, 132.5), (295, 143), (300, 150), (309, 152.5)],
-               [(77, 92.2), (120, 90.8), (190, 91), (255, 90.6), (309, 91)], main_x(110), 5.0, 5.6, 11, MAIN_BOOM, 2.7)
+    sail_cover("Main sail cover", *MAIN_COVER)
     sail_cover("Mizzen sail cover", [(-37, 107.5), (-15, 108.5), (3, 109.8), (20, 112.5), (31, 118), (40, 126), (46, 132.5), (51, 137.5), (62.5, 139)],
                [(-37, 97.4), (0, 97.6), (30, 97.5), (62.5, 97.8)], miz_x(110), 4.2, 4.6, 23, MIZ_BOOM, 2.2)
 

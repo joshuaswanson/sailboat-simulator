@@ -28,7 +28,7 @@ for ob in list(bpy.data.collections["Booms and covers"].objects):
     if ob.name.startswith("Mainsheet bail"):
         bpy.data.collections["Booms and covers"].objects.unlink(ob)
         bpy.data.collections["Hardware"].objects.link(ob)
-discard("Booms and covers", lambda ob: not ob.name.startswith(("Main sail cover", "Cover fastener", "Rope coil")))
+discard("Booms and covers", lambda ob: not ob.name.startswith("Rope coil"))
 build_materials()
 gear.build(SIDE)
 

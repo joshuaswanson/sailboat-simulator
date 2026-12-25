@@ -150,28 +150,62 @@ def clew_track(boom, x0, x1, car_x, clew):
     tube("Outhaul", [car + [-1.6, 0, 0.8], tip + [0.3, 0, 0.85], tip + [-0.55, 0, 0.55], tip + [-0.85, 0, -0.4]], 0.2, "rope_plain", 8)
     shackle(car + [-1.2, 0, 0.8], car + [-2.0, 0, 0.8], 0.1)
 
-def rolled_bag(boom, x0, x1):
-    """Sail bag let down and rolled along both sides of the boom, strapped every couple of feet."""
-    ties = np.arange(x1 + 13, x0 - 6, 25.0)
-    for s in (1, -1):
-        crease = folds(41 + s, 0.75)
-        xs = np.linspace(x0, x1, 300)
-        a = np.linspace(0, 2 * pi, 26, endpoint=False)
-        rows = []
-        for x in xs:
-            pinch = 1 - 0.30 * np.exp(-((x - ties) / 1.7) ** 2).sum()
-            end = np.clip(min(x0 - x, x - x1) / 5, 0, 1) ** 0.5
-            r = (0.3 + 2.1 * end) * pinch
-            c = boom.side(x, s, 0.5 + 0.12 * np.sin(x * 0.13), 0.62 * r + 0.1)
-            spiral = 1 + 0.10 * ((a / (2 * pi) + 0.3) % 1)
-            rough = np.array([crease(x, 2.4 * q) for q in a]) * end * pinch * 0.55
-            rad = r * spiral + rough
-            rows.append(np.c_[np.full(len(a), x), c[1] + s * np.cos(a) * rad * 0.72, c[2] + np.sin(a) * rad * 1.15])
-        grid("Rolled sail bag", rows, "canvas_sage", closed=True, sharp=70)
-        tube("Bag zip", [r[6] + np.array([0, s * 0.05, 0.05]) for r in rows[4:-4:3]], 0.13, "black_plastic", 6)
+def morph(name, zipped, rolled, mat, closed=False):
+    """Mesh in its zipped-up shape with a "rolled" shape key, for the viewer to blend between."""
+    ob = grid(name, zipped, mat, closed=closed, sharp=80)
+    ob.shape_key_add(name="Basis")
+    key = ob.shape_key_add(name="rolled")
+    key.data.foreach_set("co", (np.asarray(rolled, float) * INCH).ravel())
+
+def pipe(points, r, seg=6):
+    p = np.asarray(points, float)
+    _, N, B = frames(p)
+    a = np.linspace(0, 2 * pi, seg, endpoint=False)
+    return p[:, None] + r * (np.cos(a)[None, :, None] * N[:, None] + np.sin(a)[None, :, None] * B[:, None])
+
+def sail_bag(boom):
+    """One canvas bag: zipped over the stowed sail, or let down and rolled along both sides of the boom. Its keel crosses inside the spar when rolled."""
+    shape, m = rig.cover_shape(*rig.MAIN_COVER)
+    shape = np.array(shape)
+    starboard, port = shape[:, :m], shape[:, m:][:, ::-1]
+    zipped = np.concatenate([starboard[:, ::-1], port], 1)
+    ties = np.array([114, 142, 171, 205, 232, 259, 283.0])
+    fold = {s: folds(41 + s, 0.75) for s in (1, -1)}
+    rows = []
+    for x in np.interp(shape[:, 0, 0], [77, 110, 285, 309], [104, 116, 284, 292]):
+        full = np.clip((x - 158) / 14, 0, 1)
+        full = full * full * (3 - 2 * full)
+        end = np.clip(min(292.5 - x, x - 103.5) / 5, 0, 1) ** 0.5
+        pinch = 1 - 0.3 * np.exp(-((x - ties) / 1.7) ** 2).sum()
+        r = (0.25 + (0.7 + 1.45 * full) * end) * pinch
+        height = -2.6 + 3.1 * full + 0.12 * np.sin(x * 0.13)
+        half = {}
+        for s in (1, -1):
+            c = boom.side(x, s, height, 0.62 * r + 0.1)
+            row = []
+            for q in np.linspace(0, 1, m):
+                if q < 0.12:
+                    row.append(boom.side(x, s, height - 0.5 * r, -0.6 + 0.6 * q / 0.12))
+                    continue
+                t = (q - 0.12) / 0.88
+                a = -0.75 * pi + 2.9 * pi * t
+                rad = r * (1.08 - 0.3 * t) + fold[s](x, 2.4 * a) * end * pinch * 0.3 * full * (1 - 0.6 * t)
+                row.append(np.array([x, c[1] + s * np.cos(a) * rad * 0.72, c[2] + np.sin(a) * rad * 1.15]))
+            half[s] = row
+        rows.append(half[1][::-1] + half[-1])
+    rolled = np.array(rows)
+    morph("Sail bag", zipped, rolled, "canvas_sage")
+    for edge in (0, -1):
+        morph("Bag zip", pipe(zipped[::3, edge], 0.16), pipe(rolled[::3, edge], 0.1), "black_plastic", closed=True)
     for x in ties:
-        band("Bag strap", boom, x, 1.0, "canvas_tan", 0.12, out=2.45)
-        box("Strap buckle", (1.5, 0.3, 1.1), "black_plastic", boom.side(x, 1, -0.4, 2.7), bevel=0.12)
+        out = 1.35 if x < 158 else 2.45
+        strap = lambda o: [around(boom, x + dx, k, out=o)[:-1] for dx, k in ((-0.5, 0), (-0.5, 0.12), (0.5, 0.12), (0.5, 0))]
+        morph("Bag strap", strap(0.0), strap(out), "canvas_tan", closed=True)
+    dome = np.array([[(r * np.cos(a), r * np.sin(a), h) for a in np.linspace(0, 2 * pi, 12, endpoint=False)] for r, h in ((0.02, 0.3), (0.4, 0.22), (0.5, 0))])
+    for column, s in ((m - 3, 1), (m + 2, -1)):
+        for k in range(12, len(zipped) - 16, 38):
+            at = lambda p: p + np.stack([dome[..., 0], s * dome[..., 2], -s * dome[..., 1]], -1)
+            morph("Bag snap", at(zipped[k, column] + [0, s * 0.05, 0]), at(boom.axis(np.clip(zipped[k, column][0], 110, 285))), "stainless", closed=True)
 
 def small_lines(boom, x0, x1):
     """Reef tails led forward under the boom through fairleads."""
@@ -216,7 +250,7 @@ SHEET_TANG = MAIN.under(80.5) - [0, 0, 1.7]
 MAIN_HEAD = (main_x(660) - 5.2, 0, 660)
 MIZZEN_HEAD = (miz_x(396) - 4.2, 0, 394)
 
-def main_boom(lines_up):
+def main_boom():
     """Everything fixed to the main boom, on the centreline."""
     b = MAIN
     spar(b, "Main boom")
@@ -239,12 +273,7 @@ def main_boom(lines_up):
     end = b.under(80.5)
     band("Sheet band", b, b.aft[0] + 18.5, 1.6, "stainless")
     box("Sheet tang", (2.6, 0.45, 2.4), "stainless", end - [0, 0, 0.8], bevel=0.14)
-    lift = topping_lift(b, MAIN_HEAD, 15)
-    if lines_up:
-        for aft in DUTCHMAN_AFT:
-            x = b.fore[0] - aft
-            tube("Dutchman line", [[x, 0, 100], [x, 0, lift_height(lift, x)]], 0.15, "rope", 6)
-    return lift
+    return topping_lift(b, MAIN_HEAD, 15)
 
 def main_vang_and_sheet(turn):
     a, c = turn(MAIN.under(251) - [0, 0, 2.2]), np.array([main_x(68) - 5.4, 0, 68.5])
@@ -437,20 +466,19 @@ def swing(collection, pivot_x, degrees):
     pivot = Vector((pivot_x, 0, 0)) * INCH
     turn = Matrix.Translation(pivot) @ Matrix.Rotation(radians(degrees), 4, "Z") @ Matrix.Translation(-pivot)
     for ob in collection.objects:
-        ob.data.transform(turn)
+        ob.data.transform(turn, shape_keys=True)
 
 def build(side):
     material("leather", (120, 78, 52), rough=0.62)
     material("headboard_orange", (205, 92, 34), rough=0.4)
-    use_collection("Booms and covers")
-    main_boom(lines_up=True)
-    purchase(SHEET_TANG, rig.MAIN_SHEET[1], 2, 1.75)
-
     angles = {k: -side * rig.SAIL_SHEET[k] for k in ("main", "mizzen")}
     hoisted = use_collection("Main set")
-    lift = main_boom(lines_up=False)
-    rolled_bag(MAIN, 287, 164)
+    lift = main_boom()
     swing(hoisted, MAIN.fore[0], angles["main"])
+    bag = use_collection("Main bag")
+    sail_bag(MAIN)
+    swing(bag, MAIN.fore[0], angles["main"])
+    use_collection("Main set")
     main_vang_and_sheet(lambda p: swung(p, np.array([MAIN.fore[0], 0, 0]), angles["main"]))
     use_collection("Main sail"); main_sail(side)
     use_collection("Main dutchman"); dutchman_lines(lift)

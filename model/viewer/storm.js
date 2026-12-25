@@ -343,7 +343,7 @@ function dive(aboardWater) {
   return depth
 }
 
-const UNZIPPED_MODEL_BYTES = 19.8e6
+const UNZIPPED_MODEL_BYTES = 20.1e6
 
 async function start() {
   const bar = document.getElementById('bar')
