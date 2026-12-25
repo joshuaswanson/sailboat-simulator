@@ -118,16 +118,16 @@ export function createSpray(drift, capacity = 22000) {
   }))
   mesh.frustumCulled = false
   let next = 0
-  const emit = (p, v, spread, name) => {
+  const emit = (p, v, spread, name, scale = 1) => {
     const i = next, kind = KINDS[name]
     next = (next + 1) % capacity
     for (let a = 0; a < 3; a++) {
-      position[i * 3 + a] = p.getComponent(a) + (Math.random() - 0.5) * 0.3
+      position[i * 3 + a] = p.getComponent(a) + (Math.random() - 0.5) * 0.3 * scale
       velocity[i * 3 + a] = v.getComponent(a) + (Math.random() - 0.5) * spread
     }
     kinds[i] = kind
-    life[i] = kind.life()
-    size[i] = kind.size()
+    life[i] = kind.life() * Math.sqrt(scale)
+    size[i] = kind.size() * scale
     look.set([size[i], 0, kind.id, Math.random()], i * 4)
   }
   return {

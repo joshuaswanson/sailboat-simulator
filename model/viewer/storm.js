@@ -11,6 +11,7 @@ import { createMainsail } from './mainsail.js'
 import { createSounder, immersed } from './beneath.js'
 import { createShark } from './shark.js'
 import { createDolphins } from './dolphins.js'
+import { createWhale } from './whale.js'
 import { fill, onSetSail } from './title.js'
 import { createPad } from './pad.js'
 import { createWaterline } from './waterline.js'
@@ -401,6 +402,7 @@ async function start() {
   const main = createMainsail(model)
   const shark = createShark(renderer, scene)
   const dolphins = createDolphins(renderer, scene, ship, splashOf, sound.splash)
+  const whale = createWhale(renderer, scene, ship, spray, sound.splash)
   const sounder = createSounder(renderer, boat, model)
   const aboardWater = createDeckWater(deck, hull, LIGHT, MIDSHIPS)
   model.add(...aboardWater.meshes)
@@ -441,7 +443,10 @@ async function start() {
     splashDown()
     pelt(dt)
     spindrift()
-    if (sailing) dolphins.update(dt, camera)
+    if (sailing) {
+      dolphins.update(dt, camera)
+      whale.update(dt, aboard ? helm.camera : camera)
+    }
     spray.update(dt)
     sky.update(t)
     rain.update(dt)
@@ -449,7 +454,7 @@ async function start() {
     turnWithBoat(dt)
   }
   if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.storm = {
-    ship, weather, helm, camera, aboardWater, waterline, lens, dolphins, setPaused, setAboard,
+    ship, weather, helm, camera, aboardWater, waterline, lens, dolphins, whale, setPaused, setAboard,
     get now() {
       const eye = aboard ? helm.camera : camera, degrees = THREE.MathUtils.radToDeg
       return {
