@@ -60,6 +60,7 @@ export class Ship {
     this.rudder = 0
     this.speed = 3
     this.power = 1
+    this.main = 0
     this.side = 1
     this.tack = 1
     this.ease = 0
@@ -96,7 +97,7 @@ export class Ship {
     this.side = damp(this.side, this.tack, 2.6, dt)
     this.power = clamp(this.power + (this.respite > 0 ? Math.max(throttle, 0.2) : throttle) * 0.45 * dt, 0, 1) * (upright < 0.2 ? Math.exp(-3 * dt) : 1)
     this.rudder = damp(this.rudder, helm, 4, dt)
-    const drive = upright * this.power * hullSpeed(angle) * smoothstep(weather.force, 0, 5.2) * (1 - 0.35 * clamp(this.buried, 0, 1))
+    const drive = upright * this.power * (1 + 0.3 * this.main) * hullSpeed(angle) * smoothstep(weather.force, 0, 5.2) * (1 - 0.35 * clamp(this.buried, 0, 1))
     this.speed = damp(this.speed, drive, drive > this.speed ? 0.35 : 0.22, dt)
     const wild = this.wild = smoothstep(weather.force, 6, 12)
     this.speed = clamp(this.speed - upright * wild * SURF * Math.sin(this.incline) * dt, 0.2, 9)
@@ -108,7 +109,7 @@ export class Ship {
     this.ease = damp(this.ease, smoothstep(angle, 55, 170), 1.5, dt)
     const luffing = Math.max(1 - smoothstep(angle, 24, 40), 1 - smoothstep(this.power, 0.05, 0.55), 1 - Math.abs(this.side))
     this.flog = damp(this.flog, luffing, 3, dt)
-    this.lean = HEEL * clamp((weather.force / 7) ** 1.35, 0, 1.4 + 0.45 * this.wild) * Math.sin(angle * Math.PI / 180) ** 0.7 * this.side * (1 - 0.85 * this.flog)
+    this.lean = (1 + 0.5 * this.main) * HEEL * clamp((weather.force / 7) ** 1.35, 0, 1.4 + 0.45 * this.wild) * Math.sin(angle * Math.PI / 180) ** 0.7 * this.side * (1 - 0.85 * this.flog)
     const leeway = (0.22 + 0.8 * this.wild * this.blast) * Math.abs(windward) * this.side + this.slide
     this.velocity.set(this.speed * c + leeway * s, -this.speed * s + leeway * c)
     advanceSea(this.velocity.x * dt, this.velocity.y * dt, dt)

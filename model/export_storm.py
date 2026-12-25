@@ -1,4 +1,4 @@
-"""Writes viewer/la-vie-en-rose-storm.glb (reefed jib and mizzen set, main stowed) and viewer/hull.json. Run: blender -b la-vie-en-rose.blend --python export_storm.py && npm --prefix pack install && npm --prefix pack run pack"""
+"""Writes viewer/la-vie-en-rose-storm.glb (reefed jib and mizzen set, main both stowed and hoisted) and viewer/hull.json. Run: blender -b la-vie-en-rose.blend --python export_storm.py && npm --prefix pack install && npm --prefix pack run pack"""
 import json
 import sys
 from pathlib import Path
@@ -22,7 +22,19 @@ for name in ("Water", "Cameras"):
     discard(name, lambda ob: True)
 discard("Booms and covers", lambda ob: x_mean(ob) < 60)
 discard("Furled genoa", lambda ob: ob.name.startswith("Genoa sheet"))
-discard("Sails set", lambda ob: ob.name.startswith(("Mainsail", "Genoa")) or x_mean(ob) > 60)
+discard("Sails set", lambda ob: ob.name.startswith(("Genoa", "Mainsheet bail")))
+
+def move(ob, collection):
+    ob.users_collection[0].objects.unlink(ob)
+    bpy.data.collections[collection].objects.link(ob)
+
+use_collection("Main set")
+for ob in list(bpy.data.collections["Sails set"].objects):
+    if x_mean(ob) > 60:
+        move(ob, "Main set")
+for ob in list(bpy.data.collections["Booms and covers"].objects):
+    if ob.name.startswith("Mainsheet bail"):
+        move(ob, "Hardware")
 
 use_collection("Sails set")
 foot, head = rig.STEM_FITTING, np.array([rig.main_x(rig.CAP) + 2.6, 0, rig.CAP + 1])

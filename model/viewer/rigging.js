@@ -1,20 +1,36 @@
 import * as THREE from 'three'
 import { lace } from './sea.js'
 import { onDeck } from './deck.js'
+import { mainsail } from './mainsail.js'
 import { soaking, responseOf, WET_DECLARE, WET_COLOUR, WET_ROUGHNESS, WINDOW_DROPS } from './wetness.js'
 
-export const rig = { uSailTime: { value: 0 }, uSide: { value: 1 }, uEase: { value: 0 }, uFlog: { value: 0 }, uWheel: { value: 0 }, uFlow: { value: new THREE.Vector2() }, ...onDeck, ...soaking, uLace: lace }
+export const rig = { uSailTime: { value: 0 }, uSide: { value: 1 }, uEase: { value: 0 }, uFlog: { value: 0 }, uWheel: { value: 0 }, uFlow: { value: new THREE.Vector2() }, ...onDeck, ...soaking, ...mainsail, uLace: lace }
 
-const SAIL_UNIFORMS = 'uniform float uSailTime, uSide, uEase, uFlog;'
+const SAIL_UNIFORMS = 'uniform float uSailTime, uSide, uEase, uFlog, uLowered, uShaking, uCovered;'
 const SAIL_MOTION = /* glsl */`
-  bool jib = transformed.x > 5.0;
-  float luff = jib ? mix(12.4, 7.55, (transformed.y - 1.75) / 14.9) : 1.46 - 0.02 * transformed.y;
+  #ifdef MAIN
+    const bool jib = false;
+    float luff = 7.56 - 0.0085 * (transformed.y - 2.4), flog = max(uFlog, uShaking);
+  #else
+    bool jib = transformed.x > 5.0;
+    float luff = jib ? mix(12.4, 7.55, (transformed.y - 1.75) / 14.9) : 1.46 - 0.02 * transformed.y, flog = uFlog;
+  #endif
   float aft = luff - transformed.x, set = jib ? smoothstep(1.35, 3.0, transformed.y) : smoothstep(1.45, 2.3, transformed.y);
-  float swing = (uEase * (jib ? 0.80 : 0.95) * uSide + uFlog * 0.16 * sin(uSailTime * 6.5 + (jib ? 0.0 : 1.4))) * set;
+  float swing = (uEase * (jib ? 0.80 : 0.95) * uSide + flog * 0.16 * sin(uSailTime * 6.5 + (jib ? 0.0 : 1.4))) * set;
+  #ifdef MAIN
+    swing -= 0.2269 * uSide * smoothstep(9.0, 14.0, uLowered) * set;
+  #endif
   float across = transformed.z * uSide;
   #ifdef CLOTH
     float free = smoothstep(0.25, 2.6, aft);
-    across += free * (1.0 + 4.5 * uFlog) * (0.050 * sin(uSailTime * 9.0 + transformed.x * 2.6 - transformed.y * 1.1)
+    #ifdef MAIN
+      float height = transformed.y - 2.5, slack = min(height, uLowered), gathered = smoothstep(0.0, 0.6, slack) * (1.0 - smoothstep(0.0, 0.5, height - uLowered));
+      across = mix(across, 0.2309 * aft + 0.07 * (1.0 - 0.6 * uCovered) * sin(height * 8.7 + transformed.x * 0.6), gathered);
+      transformed.y = 2.5 + max(height - uLowered, 0.0) + gathered * (1.0 - 0.7 * uCovered) * (0.05 + 0.09 * abs(sin(height * 5.3 + transformed.x * 0.9)));
+      luff = 7.56 - 0.0085 * (transformed.y - 2.4);
+      free *= 1.0 - gathered;
+    #endif
+    across += free * (1.0 + 4.5 * flog) * (0.050 * sin(uSailTime * 9.0 + transformed.x * 2.6 - transformed.y * 1.1)
       + 0.022 * sin(uSailTime * 21.0 + transformed.x * 5.5 + transformed.y * 2.3) + 0.085 * sin(uSailTime * 1.7 + transformed.y * 0.35));
   #endif
   transformed.x = luff - (aft * cos(swing) - across * sin(swing));
@@ -68,6 +84,10 @@ function animate(mesh, declare, motion, defines = {}, wash = false) {
   mesh.frustumCulled = !motion
 }
 
+const COVER_MOTION = /* glsl */`
+  transformed.y = mix(min(transformed.y, 2.42), transformed.y, uCovered);
+  transformed.z *= mix(0.55, 1.0, uCovered);`
+
 function rainOnGlass(material) {
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, rig, { uResponse: responseOf(material) })
@@ -80,10 +100,11 @@ function rainOnGlass(material) {
 
 export function animateRig(mesh) {
   const name = mesh.name.replace(/_/g, ' ')
-  if (name.startsWith('Sails set')) {
-    animate(mesh, SAIL_UNIFORMS, SAIL_MOTION, /sailcloth|canvas/.test(name) ? { CLOTH: 1 } : {}, true)
+  if (/^(Sails|Main) set/.test(name)) {
+    animate(mesh, SAIL_UNIFORMS, SAIL_MOTION, { .../sailcloth|canvas/.test(name) && { CLOTH: 1 }, ...name.startsWith('Main') && { MAIN: 1 } }, true)
     mesh.material.side = THREE.DoubleSide
-  } else if (/^Hardware (honey|rope plain)/.test(name)) animate(mesh, 'uniform float uWheel;', WHEEL_MOTION, {}, true)
+  } else if (name === 'Booms and covers canvas sage') animate(mesh, 'uniform float uCovered;', COVER_MOTION, {}, true)
+  else if (/^Hardware (honey|rope plain)/.test(name)) animate(mesh, 'uniform float uWheel;', WHEEL_MOTION, {}, true)
   else if (mesh.material.transparent) rainOnGlass(mesh.material)
   else animate(mesh, '', '', {}, true)
 }

@@ -7,6 +7,7 @@ import { createSpray, createSpindrift, createRain, rainfall } from './weather.js
 import { createLightning } from './lightning.js'
 import { createHelmView } from './helm.js'
 import { createDeckWater } from './deck.js'
+import { createMainsail } from './mainsail.js'
 import { createSounder, immersed } from './beneath.js'
 import { createPad } from './pad.js'
 import { createLens } from './lens.js'
@@ -361,6 +362,7 @@ async function start() {
   })
   model.position.x = -MIDSHIPS
   boat.add(model)
+  const main = createMainsail(model)
   const sounder = createSounder(renderer, boat, model)
   const aboardWater = createDeckWater(deck, hull, LIGHT, MIDSHIPS)
   model.add(...aboardWater.meshes)
@@ -377,6 +379,8 @@ async function start() {
     t += dt
     changeWeather(t, dt)
     lightning.update(dt, aboard ? helm.camera : camera)
+    main.update(dt)
+    ship.main = main.drawing
     ship.step(t, dt, auto ? ship.autopilot() : pressed(HELM, -pad.push.x), auto ? 1 : pressed(THROTTLE, pad.push.y))
     rig.uSailTime.value += dt * lerp(0.6, 1, Math.min(weather.gale, 1))
     rig.uSide.value = ship.side
