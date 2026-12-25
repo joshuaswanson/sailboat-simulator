@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { breaker } from './breaker.js'
 import { createMurk, createSea, createSky, flash, seenHeight, squall, submerged, updateSquall, setForce, weather, waterHeight } from './sea.js'
 import { createSpray, createSpindrift, createRain, rainfall } from './weather.js'
 import { createLightning } from './lightning.js'
@@ -222,13 +223,23 @@ function atBowWaterline(back, side) {
   }
   return false
 }
+function crash(dt) {
+  const side = -Math.sign(ship.broadside)
+  for (let i = 0; i < ship.struck * 1400 * dt; i++) {
+    boat.localToWorld(point.set(-5 + 10 * Math.random(), 0.9 + 0.5 * Math.random(), side * 1.75))
+    const power = Math.min(ship.struck / 4, 1.4) * (0.4 + 0.8 * Math.random())
+    velocity.set(breaker.dx * 5 * power, 7 * power, breaker.dz * 5 * power)
+    spray.emit(point, velocity, 2.4, pick(0.3, 0.12))
+  }
+}
 function throwSpray(dt) {
   const bold = Math.min(weather.gale, 1.5)
   boat.localToWorld(point.set(5.7, 0.35, 0))
   const depth = waterHeight(point.x, point.z) - point.y, rate = (depth - lastDepth) / Math.max(dt, 1e-3)
   lastDepth = depth
   const hit = depth > -0.25 && depth < 1.6 ? clamp((rate - 0.5) / 2.2, 0, 1) * Math.min(1, 0.15 + bold) : 0
-  slam = Math.max(slam * Math.exp(-dt * 1.6), hit)
+  slam = Math.max(slam * Math.exp(-dt * 1.6), hit, clamp(ship.struck / 3.5, 0, 1))
+  if (ship.struck > 0.5) crash(dt)
   const amount = (slam ** 1.4 * 9000 + (depth > -0.3 ? 140 * bold : 0)) * dt
   for (let i = 0; i < amount; i++) {
     const side = Math.random() < 0.5 ? -1 : 1, back = Math.random() ** 1.5 * 3.6

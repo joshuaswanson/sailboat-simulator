@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { BREAKER_GLSL, breaker, breakerAt } from './breaker.js'
 
 export const WIND = new THREE.Vector2(-0.64, 0.77).normalize()
 export const TRAIL = 36
@@ -62,7 +63,7 @@ export function waterHeight(x, z, shortest = 5) {
     px = x - dx
     pz = z - dz
   }
-  return y
+  return y + breakerAt(x, z)
 }
 
 export function seenHeight(x, z) {
@@ -81,7 +82,7 @@ export function seenHeight(x, z) {
     px = x - dx
     pz = z - dz
   }
-  return y
+  return y + breakerAt(x, z)
 }
 
 export const submerged = { value: 0 }
@@ -242,6 +243,7 @@ export function createSea(hull, deck, light) {
     uFlash: flash, uPour: squall, uTime: { value: 0 }, uGale: { value: 1 }, uFair: { value: 0 }, uSteepness: { value: 0.82 }, uHurricane: weather.uniforms.uHurricane, uLight: { value: light }, uRipples: { value: rippleSlopes() }, uLace: lace, uHalf: { value: half },
     uHull: { value: new THREE.Vector3(hull.length, hull.bottom, hull.top) }, uToBoat: { value: new THREE.Matrix4() }, uSlam: { value: 0 },
     uWave: { value: WAVES.map(w => new THREE.Vector4(w.x, w.z, w.k, w.amplitude)) },
+    uBreaker: { value: new THREE.Vector4() }, uBreakerSize: { value: new THREE.Vector2(0, 6) },
     uPhase: { value: WAVES.map(() => 0) }, uDrift: { value: origin }, uSheer: { value: sheer },
     uWakeBounds: { value: new THREE.Vector4() }, uTrail: { value: Array.from({ length: TRAIL }, () => new THREE.Vector4()) },
   }
@@ -252,6 +254,7 @@ export function createSea(hull, deck, light) {
       uniform vec4 uWave[N];
       uniform float uPhase[N];
       uniform float uSteepness;
+      ${BREAKER_GLSL}
       uniform sampler2D uSwell;
       uniform vec4 uSwellAt;
       float swell(vec2 at) { vec2 uv = (at - uSwellAt.xy) * uSwellAt.z; vec2 off = abs(uv - 0.5); return max(off.x, off.y) > 0.49 ? 0.0 : texture2D(uSwell, uv).r * (1.0 - smoothstep(0.40, 0.49, max(off.x, off.y))); }
@@ -283,6 +286,14 @@ export function createSea(hull, deck, light) {
           slope.z -= (swell(p.xz + vec2(0.0, d)) - swell(p.xz - vec2(0.0, d))) / (2.0 * d);
           p.y += lift;
           fold += 1.5 * max(lift - 0.06, 0.0);
+        }
+        if (uBreakerSize.x > 0.01) {
+          vec2 lean;
+          float ahead, across, lift = breaker(p.xz, lean, ahead, across), tall = smoothstep(0.5, 2.5, uBreakerSize.x), front = uBreakerSize.y;
+          p.y += lift;
+          slope.xz += lean;
+          fold += 1.5 * tall * across * smoothstep(-0.35, 0.05, ahead / front) * (1.0 - smoothstep(0.7, 1.7, ahead / front));
+          trail += 1.1 * tall * across * smoothstep(-5.0, -0.3, ahead / front) * (1.0 - smoothstep(0.0, 0.5, ahead / front));
         }
         vPos = p;
         vSlope = slope;
@@ -442,6 +453,8 @@ export function createSea(hull, deck, light) {
         uniforms.uPhase.value[i] = w.phase
         uniforms.uWave.value[i].set(w.x, w.z, w.k, w.amplitude)
       })
+      uniforms.uBreaker.value.set(breaker.x, breaker.z, breaker.dx, breaker.dz)
+      uniforms.uBreakerSize.value.set(breaker.height, breaker.front)
       uniforms.uToBoat.value.copy(boat.matrixWorld).invert()
       uniforms.uSlam.value = slam
     },

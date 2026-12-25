@@ -1,3 +1,4 @@
+import { breaker } from './breaker.js'
 import * as THREE from 'three'
 import { WIND, squall, weather } from './sea.js'
 import { rainfall } from './weather.js'
@@ -133,7 +134,7 @@ export function createSound(button) {
       audio.air.frequency.setTargetAtTime(sunk ? 260 : 20000, audio.context.currentTime, 0.07)
       set('wind', (0.03 + 1.15 * blow ** 1.25) * gust, 0.82 + 0.34 * blow * gust, windward)
       set('rigging', 0.75 * smoothstep(weather.force, 4.5, 10) * gust ** 3 * near * (1 - capsized), 0.72 + 0.42 * blow * gust, windward * 0.5, 0.5)
-      set('sea', 0.10 + 0.55 * smoothstep(weather.force, 1, 9) + 0.16 * near * ship.speed / 3 + 0.35 * near * clamp(slam + pool.stir * Math.min(pool.volume, 1), 0, 1), 0.9 + 0.12 * blow)
+      set('sea', 0.10 + 0.55 * smoothstep(weather.force, 1, 9) + 0.8 * near * clamp(breaker.height / 4, 0, 1) * Math.exp(-Math.hypot(breaker.x, breaker.z) / 30) + 0.16 * near * ship.speed / 3 + 0.35 * near * clamp(slam + pool.stir * Math.min(pool.volume, 1), 0, 1), 0.9 + 0.12 * blow)
       set('rain', rainfall() * (aboard ? 0.55 : 0.3) * (1 - squall.value * 0.5))
       set('downpour', squall.value * (aboard ? 0.95 : 0.65), 0.95)
       set('flogging', ship.flog * (0.4 + 3 * blow) * near * (1 - capsized), 0.8 + 0.5 * blow, 0, 0.12)
