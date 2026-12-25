@@ -163,49 +163,43 @@ def pipe(points, r, seg=6):
     a = np.linspace(0, 2 * pi, seg, endpoint=False)
     return p[:, None] + r * (np.cos(a)[None, :, None] * N[:, None] + np.sin(a)[None, :, None] * B[:, None])
 
+def resample(P, at, n):
+    """Smooth curve through the rows of P, known at the integer rows `at`, evaluated at every row up to n."""
+    slope = np.gradient(P, at, axis=0)
+    k = np.clip(np.searchsorted(at, np.arange(n), side="right") - 1, 0, len(at) - 2)
+    gap = (at[k + 1] - at[k]).reshape(-1, *[1] * (P.ndim - 1))
+    t = (np.arange(n) - at[k]).reshape(gap.shape) / gap
+    return (P[k] * (1 + 2 * t) + slope[k] * gap * t) * (1 - t) ** 2 + (P[k + 1] * (3 - 2 * t) - slope[k + 1] * gap * (1 - t)) * t ** 2
+
 def sail_bag(boom):
-    """One canvas bag: zipped over the stowed sail, or let down and rolled along both sides of the boom. Its keel crosses inside the spar when rolled."""
+    """One canvas cover: zipped over the stowed sail, or unzipped and lashed open along the boom (both draped by drape_bag.py)."""
     shape, m = rig.cover_shape(*rig.MAIN_COVER)
-    shape = np.array(shape)
-    starboard, port = shape[:, :m], shape[:, m:][:, ::-1]
-    zipped = np.concatenate([starboard[:, ::-1], port], 1)
-    ties = np.array([114, 142, 171, 205, 232, 259, 283.0])
-    fold = {s: folds(41 + s, 0.75) for s in (1, -1)}
-    rows = []
-    for x in np.interp(shape[:, 0, 0], [77, 110, 285, 309], [104, 116, 284, 292]):
-        full = np.clip((x - 158) / 14, 0, 1)
-        full = full * full * (3 - 2 * full)
-        end = np.clip(min(292.5 - x, x - 103.5) / 5, 0, 1) ** 0.5
-        pinch = 1 - 0.3 * np.exp(-((x - ties) / 1.7) ** 2).sum()
-        r = (0.25 + (0.7 + 1.45 * full) * end) * pinch
-        height = -2.6 + 3.1 * full + 0.12 * np.sin(x * 0.13)
-        half = {}
-        for s in (1, -1):
-            c = boom.side(x, s, height, 0.62 * r + 0.1)
-            row = []
-            for q in np.linspace(0, 1, m):
-                if q < 0.12:
-                    row.append(boom.side(x, s, height - 0.5 * r, -0.6 + 0.6 * q / 0.12))
-                    continue
-                t = (q - 0.12) / 0.88
-                a = -0.75 * pi + 2.9 * pi * t
-                rad = r * (1.08 - 0.3 * t) + fold[s](x, 2.4 * a) * end * pinch * 0.3 * full * (1 - 0.6 * t)
-                row.append(np.array([x, c[1] + s * np.cos(a) * rad * 0.72, c[2] + np.sin(a) * rad * 1.15]))
-            half[s] = row
-        rows.append(half[1][::-1] + half[-1])
-    rolled = np.array(rows)
-    morph("Sail bag", zipped, rolled, "canvas_sage")
+    drape = {pose: np.load(Path(__file__).parent / f"bag_{pose}.npz") for pose in ("zipped", "open")}
+    def cloth(pose):
+        along = resample(drape[pose]["points"].astype(float), drape[pose]["stations"], len(shape))
+        return resample(along.swapaxes(0, 1), drape[pose]["across"], 2 * m).swapaxes(0, 1)
+    zipped, opened = cloth("zipped"), cloth("open")
+    morph("Sail bag", zipped, opened, "canvas_sage")
     for edge in (0, -1):
-        morph("Bag zip", pipe(zipped[::3, edge], 0.16), pipe(rolled[::3, edge], 0.1), "black_plastic", closed=True)
-    for x in ties:
-        out = 1.35 if x < 158 else 2.45
-        strap = lambda o: [around(boom, x + dx, k, out=o)[:-1] for dx, k in ((-0.5, 0), (-0.5, 0.12), (0.5, 0.12), (0.5, 0))]
-        morph("Bag strap", strap(0.0), strap(out), "canvas_tan", closed=True)
-    dome = np.array([[(r * np.cos(a), r * np.sin(a), h) for a in np.linspace(0, 2 * pi, 12, endpoint=False)] for r, h in ((0.02, 0.3), (0.4, 0.22), (0.5, 0))])
-    for column, s in ((m - 3, 1), (m + 2, -1)):
-        for k in range(12, len(zipped) - 16, 38):
-            at = lambda p: p + np.stack([dome[..., 0], s * dome[..., 2], -s * dome[..., 1]], -1)
-            morph("Bag snap", at(zipped[k, column] + [0, s * 0.05, 0]), at(boom.axis(np.clip(zipped[k, column][0], 110, 285))), "stainless", closed=True)
+        morph("Bag zip", pipe(zipped[::3, edge], 0.16), pipe(opened[::3, edge], 0.16), "black_plastic", closed=True)
+        for k in drape["open"]["lashed"]:
+            cleat = boom.top(opened[k, edge][0]) + [0, 0, 0.1]
+            sag = np.outer(np.sin(np.linspace(0, pi, 9)), [0, 0, -0.5])
+            cord = lambda end: pipe(cleat + np.outer(np.linspace(0, 1, 9), end - cleat) + sag, 0.13)
+            morph("Bag lashing", cord(cleat + [0, 0.02, -1]), cord(opened[k, edge]), "rope_plain", closed=True)
+    ring, dome = np.linspace(0, 2 * pi, 12, endpoint=False), ((0.02, 0.3), (0.4, 0.22), (0.5, 0))
+    def snap(P, row, column, s):
+        along, up = P[row + 2, column] - P[row - 2, column], P[row, column + 1] - P[row, column - 1]
+        u = along / np.linalg.norm(along)
+        out = np.cross(u, up)
+        out /= np.linalg.norm(out)
+        out *= s
+        v = np.cross(out, u)
+        return np.array([[P[row, column] + out * (h + 0.05) + r * (np.cos(a) * u + np.sin(a) * v) for a in ring] for r, h in dome])
+    outward = np.sign(np.cross([1.0, 0, 0], zipped[60, m - 2] - zipped[60, m - 4])[1])
+    for column in (m - 3, m + 2):
+        for row in range(12, len(zipped) - 16, 38):
+            morph("Bag snap", snap(zipped, row, column, outward), snap(opened, row, column, outward), "stainless", closed=True)
 
 def small_lines(boom, x0, x1):
     """Reef tails led forward under the boom through fairleads."""
