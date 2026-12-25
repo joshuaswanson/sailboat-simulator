@@ -3,13 +3,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { origin, seenHeight, weather } from './sea.js'
 
-const { clamp, randFloat } = THREE.MathUtils
+const { randFloat } = THREE.MathUtils
 const LENGTH = 4.8, SPEED = 2.4, TURN = 0.05
-const BODY_DEPTH = 1.8, FORESIGHT = 6, STEEPEST_DIVE = 0.8, UNHURRIED = 0.7, DEEPEST_ENTRY = 1.5
+const COVER = 2, STEEPEST_DIVE = 1.1, UNHURRIED = 1.2, SECONDS_TO_TIP_OVER = 1, PATHS_TRIED = 6, IN_VIEW = 0.9
 const HULL_REACH = 9, NEAREST = 9
-const SECONDS_IN_SIGHT = 14, SECONDS_BETWEEN_DIVES = 1.5
+const SECONDS_IN_SIGHT = 14, SECONDS_PLANNED = 5, SECONDS_BETWEEN_DIVES = 1.5
 const ROUGH_ENOUGH_TO_DIVE = 6.5
-const DIM = new THREE.Color(0.2, 0.25, 0.25)
+const DIM = new THREE.Color(0.75, 0.9, 0.9)
 
 export const habits = { odds: 0.27, shyness: 45 }
 
@@ -52,30 +52,43 @@ async function hatch(renderer, scene, camera) {
 
 export function createShark(renderer, scene) {
   const forward = new THREE.Vector3(), across = new THREE.Vector3()
-  let swimmer, hatching = false, seenFor = Infinity, sinceSeen = Infinity, dry = Infinity, heading = 0, bend = 0, climb = 0
-  const waters = new THREE.Vector2()
+  let swimmer, hatching = false, seenFor = Infinity, sinceSeen = Infinity, dry = Infinity, heading = 0, bend = 0, climb = 0, due = false
+  const waters = new THREE.Vector2(), spot = new THREE.Vector3(), framed = new THREE.Vector3()
 
-  function lowestSurfaceAhead({ x, z }) {
-    let lowest = Infinity
-    for (let s = 0; s <= FORESIGHT; s += 0.5) lowest = Math.min(lowest, seenHeight(x + Math.cos(heading) * SPEED * s, z - Math.sin(heading) * SPEED * s, s))
-    return lowest
+  function lowestSurfaceOver({ x, z }, seconds) {
+    const reach = SPEED * seconds, dx = Math.cos(heading), dz = -Math.sin(heading)
+    return Math.min(...[-LENGTH / 2, 0, LENGTH / 2].map(along => seenHeight(x + dx * (reach + along), z + dz * (reach + along), seconds)))
+  }
+
+  function shallowestStart(from) {
+    let start = Infinity
+    for (let s = 0; s <= SECONDS_PLANNED; s += 0.5) start = Math.min(start, lowestSurfaceOver(from, s) - COVER + STEEPEST_DIVE * Math.max(s - SECONDS_TO_TIP_OVER, 0))
+    return start
+  }
+
+  function neededClimb(from) {
+    let climb = 0
+    for (let s = 0.5; s <= SECONDS_PLANNED; s += 0.5) climb = Math.min(climb, (lowestSurfaceOver(from, s) - COVER - from.y) / s)
+    return Math.max(climb, -STEEPEST_DIVE)
   }
 
   function appear(camera) {
     camera.getWorldDirection(forward)
     const room = Math.hypot(camera.position.x, camera.position.z) - HULL_REACH
-    if (room < NEAREST) return
-    const away = Math.min(randFloat(13, 19), room), side = Math.random() < 0.5 ? -1 : 1
+    if (room < NEAREST) return false
+    const away = Math.min(randFloat(16, 23), room), side = Math.random() < 0.5 ? -1 : 1
     across.set(-forward.z, 0, forward.x).normalize().multiplyScalar(side)
-    const { shark } = swimmer
-    shark.position.copy(camera.position).addScaledVector(forward, away).addScaledVector(across, away * randFloat(0.1, 0.3))
-    shark.position.y -= randFloat(0.3, 1.8)
+    spot.copy(camera.position).addScaledVector(forward, away).addScaledVector(across, away * randFloat(0.1, 0.3))
     heading = Math.atan2(across.z, -across.x) + side * randFloat(-0.2, 0.5)
+    spot.y = Math.min(spot.y - randFloat(0.3, 1.8), shallowestStart(spot))
+    framed.copy(spot).project(camera)
+    if (Math.abs(framed.x) > IN_VIEW || Math.abs(framed.y) > IN_VIEW) return false
+    swimmer.shark.position.copy(spot)
     bend = randFloat(-TURN, TURN)
-    shark.position.y -= clamp(shark.position.y - lowestSurfaceAhead(shark.position) + BODY_DEPTH, 0, DEEPEST_ENTRY)
     climb = 0
     waters.copy(origin)
     seenFor = sinceSeen = 0
+    return true
   }
 
   return {
@@ -89,17 +102,22 @@ export function createShark(renderer, scene) {
       const under = depth > 0
       sinceSeen += dt
       seenFor += dt
-      if (under && dry > SECONDS_BETWEEN_DIVES && sinceSeen > habits.shyness && Math.random() < habits.odds) appear(camera)
+      if (under && dry > SECONDS_BETWEEN_DIVES && sinceSeen > habits.shyness) due = Math.random() < habits.odds
+      if (!under) {
+        due = false
+        seenFor = Infinity
+      }
+      for (let k = 0; k < PATHS_TRIED && due; k++) due = !appear(camera)
       dry = under ? 0 : dry + dt
       const { shark, mixer } = swimmer
-      shark.visible = under && seenFor < SECONDS_IN_SIGHT
+      shark.visible = seenFor < SECONDS_IN_SIGHT
       if (seenFor > SECONDS_IN_SIGHT) return
       mixer.update(dt)
       heading += bend * dt
       shark.position.x += Math.cos(heading) * SPEED * dt + waters.x - origin.x
       shark.position.z -= Math.sin(heading) * SPEED * dt + origin.y - waters.y
       waters.copy(origin)
-      const wanted = clamp((lowestSurfaceAhead(shark.position) - BODY_DEPTH - shark.position.y) * 0.4, -STEEPEST_DIVE, 0)
+      const wanted = neededClimb(shark.position)
       climb += (wanted - climb) * (1 - Math.exp(-UNHURRIED * dt))
       shark.position.y += climb * dt
       shark.rotation.set(-bend * 3, heading, Math.atan2(climb, SPEED))
