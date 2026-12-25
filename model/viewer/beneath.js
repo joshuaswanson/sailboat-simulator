@@ -17,11 +17,11 @@ export function lookBeneath(renderer) {
 }
 
 export function createSounder(renderer, boat, model) {
-  const plain = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, depthPacking: THREE.RGBADepthPacking }), solids = [], others = []
+  const plain = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }), solids = [], others = []
   model.traverse(o => { if (o.isMesh) (o.material.transparent ? others : solids).push(o) })
   const looks = solids.map(o => o.material), depths = solids.map(o => o.customDepthMaterial ?? plain)
-  const target = new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), background = new THREE.Color()
-  beneath.uSounding.value = target.texture
+  const target = new THREE.WebGLRenderTarget(1, 1, { depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
+  beneath.uSounding.value = target.depthTexture
   return camera => {
     renderer.getDrawingBufferSize(frame)
     if (target.width !== frame.x || target.height !== frame.y) target.setSize(frame.x, frame.y)
@@ -29,24 +29,19 @@ export function createSounder(renderer, boat, model) {
     const shown = others.map(o => o.visible)
     others.forEach(o => { o.visible = false })
     solids.forEach((o, i) => { o.material = depths[i] })
-    renderer.getClearColor(background)
-    const opacity = renderer.getClearAlpha()
-    renderer.setClearColor(0xffffff, 1)
     renderer.setRenderTarget(target)
     renderer.render(model, camera)
     renderer.setRenderTarget(null)
-    renderer.setClearColor(background, opacity)
     solids.forEach((o, i) => { o.material = looks[i] })
     others.forEach((o, i) => { o.visible = shown[i] })
   }
 }
 
 export const BENEATH_GLSL = /* glsl */`
-  #include <packing>
   uniform sampler2D uBeneath;
   uniform highp sampler2D uSounding;
   float soundingAt(vec2 screen) {
-    float d = unpackRGBAToDepth(texture2D(uSounding, screen));
+    float d = texture2D(uSounding, screen).r;
     bool nothingThere = d > 0.999999 || d <= 0.0;
     return nothingThere ? 1e4 : projectionMatrix[3][2] / (2.0 * d - 1.0 + projectionMatrix[2][2]);
   }
